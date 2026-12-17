@@ -137,6 +137,17 @@ func run() -> void:
 		main.show_view("codex")
 		await wait(0.4)
 		await snap("codex_" + scenario)
+		for i in 14:
+			G.add_item(G.make_item(9, i % 6))
+		G.equip(G.gear.inv[0].id)
+		G.equip(G.gear.inv[2].id)
+		G.equip(G.gear.inv[5].id)
+		main.show_view("gear")
+		var gv = main.views["gear"]
+		gv.selected = int(G.gear.inv[1].id)
+		gv.dirty = true
+		await wait(0.5)
+		await snap("gear_" + scenario)
 	main.show_view("settings")
 	await wait(0.2)
 	await snap("settings_" + scenario)

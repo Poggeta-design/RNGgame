@@ -151,8 +151,70 @@ const EVENTS := {
 	"merchant": {"name": "Stellar Merchant", "text": "A trader offers a deal: your shards for luck.",
 		"a": {"label": "Trade 25% of Shards", "odds": 1.0, "win": {"shards_pct": -0.25, "buff_luck": [3.0, 60.0], "text": "x3 Luck for 60s"}},
 		"b": {"label": "Haggle (50/50)", "odds": 0.5, "win": {"buff_luck": [3.0, 60.0], "text": "Free deal! x3 Luck for 60s"}, "lose": {"shards_pct": -0.4, "text": "Scammed. -40% Shards"}}},
+	"cargo": {"name": "Drifting Cargo Pod", "text": "A sealed cargo pod tumbles past. Something valuable rattles inside.",
+		"a": {"label": "Crack it open", "odds": 1.0, "win": {"item": 2, "text": "Found gear (Rare or better)"}},
+		"b": {"label": "Bypass the lock (40%)", "odds": 0.4, "win": {"item": 3, "text": "Found gear (Epic or better)!"}, "lose": {"text": "The pod self-destructed."}}},
 }
-const EVENT_ORDER := ["comet", "anomaly", "flare", "derelict", "wormhole", "merchant"]
+const EVENT_ORDER := ["comet", "anomaly", "flare", "derelict", "wormhole", "merchant", "cargo"]
+
+
+# -------------------------------------------------------------------- gear
+## Equippable items drop from rolls. Each has a slot, a rarity and 1-5 random stats.
+## Stats grow with rarity via GEAR_QUALITY. Item stats stay through every prestige.
+const GEAR_SLOTS := ["hull", "engine", "scanner", "core", "relic"]
+const GEAR_SLOT_NAMES := {"hull": "Hull", "engine": "Engine", "scanner": "Scanner", "core": "Core", "relic": "Relic"}
+const GEAR_SLOT_GLYPH := {"hull": "⬢", "engine": "➤", "scanner": "◉", "core": "✹", "relic": "♦"}
+const GEAR_RARITIES := [
+	{"name": "Common", "color": Color("a7b3cf"), "affixes": 1, "weight": 60.0},
+	{"name": "Uncommon", "color": Color("7ef0b0"), "affixes": 2, "weight": 26.0},
+	{"name": "Rare", "color": Color("5fb4ff"), "affixes": 2, "weight": 10.0},
+	{"name": "Epic", "color": Color("a98bff"), "affixes": 3, "weight": 3.2},
+	{"name": "Legendary", "color": Color("ffc65c"), "affixes": 4, "weight": 0.7},
+	{"name": "Mythic", "color": Color("ff6f88"), "affixes": 5, "weight": 0.1},
+]
+const GEAR_QUALITY := [1.0, 1.6, 2.4, 3.5, 5.0, 7.0]
+## kind: mul = multiplier x(1 + per*q), add = flat +per*q
+const GEAR_STATS := {
+	"coin": {"kind": "mul", "per": 0.1, "text": "Coins"},
+	"luck": {"kind": "mul", "per": 0.025, "text": "Luck"},
+	"shard": {"kind": "mul", "per": 0.4, "text": "Shards"},
+	"chance": {"kind": "mul", "per": 0.02, "text": "trigger chances"},
+	"combo": {"kind": "mul", "per": 0.1, "text": "combo bonus"},
+	"fortune": {"kind": "mul", "per": 0.04, "text": "Fortune gain"},
+	"speed_mult": {"kind": "mul", "per": 0.05, "text": "auto-roll speed"},
+	"quick": {"kind": "add", "per": 0.05, "text": "manual roll speed", "pct": true},
+	"streak_cap": {"kind": "add", "per": 2.0, "text": "max streak", "round": true},
+	"offline": {"kind": "add", "per": 0.03, "text": "offline earnings", "pct": true},
+	"drop": {"kind": "add", "per": 0.06, "text": "item drop rate", "pct": true},
+}
+const GEAR_POOLS := {
+	"hull": ["coin", "streak_cap", "offline", "shard"],
+	"engine": ["speed_mult", "quick", "combo", "drop"],
+	"scanner": ["luck", "chance", "drop", "combo"],
+	"core": ["coin", "combo", "shard", "fortune"],
+	"relic": ["luck", "coin", "fortune", "chance", "drop"],
+}
+const GEAR_BASES := {
+	"hull": ["Plating", "Hull", "Bulwark"], "engine": ["Thruster", "Drive", "Ion Engine"],
+	"scanner": ["Scanner", "Lens", "Sensor Array"], "core": ["Core", "Reactor", "Heart"],
+	"relic": ["Relic", "Idol", "Star Shard"],
+}
+const GEAR_PREFIX := [["Rusty", "Salvaged", "Patched"], ["Tuned", "Polished", "Sturdy"],
+	["Quantum", "Ionized", "Gleaming"], ["Nebular", "Void-forged", "Radiant"],
+	["Stellar", "Celestial", "Astral"], ["Primordial", "Singularity", "Eternal"]]
+const GEAR_SUFFIX := {"coin": "of Riches", "luck": "of Fortune", "shard": "of Crystals", "chance": "of Sparks",
+	"combo": "of Chains", "fortune": "of Destiny", "speed_mult": "of Haste", "quick": "of Reflexes",
+	"streak_cap": "of Momentum", "offline": "of Dreams", "drop": "of Plunder"}
+const GEAR_INV_MAX := 40
+
+
+static func gear_stat_text(key: String, v: float) -> String:
+	var st: Dictionary = GEAR_STATS[key]
+	if st.kind == "mul":
+		return "x%s %s" % [_num(snappedf(v, 0.01)), st.text]
+	if st.get("pct", false):
+		return "+%s%% %s" % [_num(snappedf(v * 100.0, 0.1)), st.text]
+	return "+%s %s" % [_num(v), st.text]
 
 
 # ------------------------------------------------------------------- cards

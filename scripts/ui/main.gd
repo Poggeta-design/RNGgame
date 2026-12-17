@@ -8,6 +8,7 @@ const VIEWS := [
 	{"id": "slots", "name": "SLOTS", "glyph": "7", "script": "res://scripts/ui/slots_view.gd"},
 	{"id": "wheel", "name": "WHEEL", "glyph": "◎", "script": "res://scripts/ui/wheel_view.gd"},
 	{"id": "prestige", "name": "PRESTIGE", "glyph": "✦", "script": "res://scripts/ui/prestige_view.gd"},
+	{"id": "gear", "name": "GEAR", "glyph": "⬢", "script": "res://scripts/ui/gear_view.gd"},
 	{"id": "codex", "name": "CODEX", "glyph": "✧", "script": "res://scripts/ui/codex_view.gd"},
 	{"id": "stats", "name": "STATS", "glyph": "≡", "script": "res://scripts/ui/stats_view.gd"},
 	{"id": "settings", "name": "SETTINGS", "glyph": "⚙", "script": "res://scripts/ui/settings_view.gd"},
@@ -42,6 +43,7 @@ var holding := false
 var last_hold := -10.0
 var shown := {}  # currency -> displayed log value (for smooth tick-ups)
 var event_card: Control
+var new_gear := false
 signal revealed(r: Dictionary, show: bool)
 
 
@@ -100,6 +102,7 @@ func _ready() -> void:
 	Game.constellation.connect(_on_constellation)
 	Game.system_choice.connect(func(): _show_systems.call_deferred())
 	Game.event_changed.connect(_on_event_changed)
+	Game.item_dropped.connect(_on_item)
 	for id in Game.owned_mods():
 		known_unlocks[id] = true
 	show_view("roll")
@@ -244,6 +247,8 @@ func _build_nav() -> Control:
 func show_view(id: String) -> void:
 	if not views.has(id):
 		return
+	if id == "gear":
+		new_gear = false
 	current = id
 	for k in views:
 		views[k].visible = k == id
@@ -260,6 +265,7 @@ func view_unlocked(id: String) -> bool:
 		"wheel": return Game.stat("wheel") > 0.0
 		"prestige": return Game.run.coins >= 7.0 or Game.life.prestiges[0] > 0
 		"codex": return Game.life.rolls >= 20
+		"gear": return int(Game.gear.found) > 0
 	return true
 
 
@@ -321,6 +327,7 @@ func refresh() -> void:
 		nav_buttons[d.id].visible = view_unlocked(d.id)
 	nav_badges["tree"].visible = _any_affordable()
 	nav_badges["cards"].visible = Game.cards.state == "dealt"
+	nav_badges["gear"].visible = new_gear
 	nav_badges["prestige"].visible = Game.can_prestige(0) and Game.prestige_gain(0) >= maxf(Game.cur.fortune, 0.0)
 	_refresh_buffs()
 	if views.has(current) and views[current].has_method("refresh"):
@@ -743,3 +750,17 @@ func _on_event_changed() -> void:
 		return
 	p.reset_size()
 	create_tween().tween_property(p, "position:y", vp.y - p.size.y - 28, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _on_item(it: Dictionary) -> void:
+	var r: Dictionary = Data.GEAR_RARITIES[it.rarity]
+	if it.get("salvaged", false):
+		toast("Auto-salvaged %s %s" % [r.name, it.name], Color(r.color, 0.7))
+		return
+	new_gear = true
+	Sfx.play("legend" if it.rarity >= 4 else ("epic" if it.rarity >= 3 else "unlock"), 1.15, -2.0, 0.3)
+	toast("LOOT  ·  %s %s  ·  check the GEAR tab" % [r.name.to_upper(), it.name], r.color)
+	if it.rarity >= 3:
+		fx.callout(r.name.to_upper() + " LOOT", it.name, r.color, 54)
+	if current == "roll":
+		fx.burst(orb_center(), r.color, 40 + it.rarity * 20, 500.0)

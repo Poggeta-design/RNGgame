@@ -12,6 +12,7 @@ signal slot_spun(result: Dictionary)
 signal wheel_spun(result: Dictionary)
 signal bought(node_id: String)
 signal event_changed
+signal item_dropped(item: Dictionary)
 signal system_choice
 signal constellation(ids: Array, first: Array)
 
@@ -54,6 +55,7 @@ var trn := {}
 var life := {}
 const CONSTELLATION_CD := 60.0
 var const_last := {}
+var gear := {}  # equipped items, inventory, drop timer
 var space := {}  # current star system, pending system choice, live event
 var settings := {}
 var cards := {}
@@ -86,6 +88,7 @@ func new_game() -> void:
 	asc = {"fortune": N.ZERO}
 	trn = {"fate": N.ZERO}
 	space = {"system": "home", "choices": [], "event": {}, "event_timer": 240.0}
+	gear = {"equipped": {}, "inv": [], "next_id": 1, "autosalvage": -1, "drop_cd": 0.0, "found": 0}
 	life = {
 		"rolls": 0, "coins": N.ZERO, "best_tier": 0, "best_combo": 0, "best_roll": N.ZERO,
 		"tiers": [], "mods": {}, "prestiges": [0, 0, 0], "time": 0.0, "infinite": false,
@@ -145,6 +148,17 @@ func recompute() -> void:
 	s.speed *= sys.get("speed_mult", 1.0)
 	s["cd_mult"] = sys.get("cd_mult", 1.0)
 	s["tier_bonus_chance"] = sys.get("tier_bonus_chance", 0.0)
+	# equipped gear
+	for sl in gear.get("equipped", {}):
+		var it: Dictionary = gear.equipped[sl]
+		for k in it.stats:
+			var v: float = it.stats[k]
+			if k == "speed_mult":
+				s.speed *= v
+			elif Data.GEAR_STATS[k].kind == "mul":
+				s[k] = s.get(k, 0.0) + N.log10(v)
+			else:
+				s[k] = s.get(k, 0.0) + v
 	stats = s
 
 
@@ -423,6 +437,7 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 		run.best_roll = coins
 	for id in fired:
 		life.mods[id] = life.mods.get(id, 0) + 1
+	_try_drop(tier, manual)
 	var first_infinite := false
 	if tier == Data.TIERS.size() - 1 and not life.infinite:
 		life.infinite = true
@@ -720,6 +735,158 @@ func prestige(layer: int) -> bool:
 	return true
 
 
+# ================================================================== gear
+
+func _fix_item(it: Dictionary) -> void:
+	it.id = int(it.id)
+	it.rarity = int(it.rarity)
+
+
+func _try_drop(tier: int, manual: bool) -> void:
+	# the cargo bay opens after your first Cash Out
+	if time < float(gear.drop_cd) or life.prestiges[0] < 1:
+		return
+	var p := (0.002 if manual else 0.0002) * (1.0 + tier * 0.4) * (1.0 + stat("drop"))
+	if rng.randf() >= p:
+		return
+	gear.drop_cd = time + 120.0
+	add_item(make_item(tier))
+
+
+func make_item(tier: int, min_rarity: int = 0) -> Dictionary:
+	var weights := []
+	var total := 0.0
+	for r in Data.GEAR_RARITIES.size():
+		var w: float = Data.GEAR_RARITIES[r].weight * pow(1.0 + tier / 10.0, r)
+		if r < min_rarity:
+			w = 0.0
+		weights.append(w)
+		total += w
+	var pick := rng.randf() * total
+	var rarity := 0
+	for r in weights.size():
+		pick -= weights[r]
+		if pick <= 0.0:
+			rarity = r
+			break
+	var slot: String = Data.GEAR_SLOTS[rng.randi() % Data.GEAR_SLOTS.size()]
+	var pool: Array = Data.GEAR_POOLS[slot].duplicate()
+	pool.shuffle()
+	var stats := {}
+	var n: int = Data.GEAR_RARITIES[rarity].affixes
+	for i in n:
+		var key: String = pool[i % pool.size()]
+		var st: Dictionary = Data.GEAR_STATS[key]
+		var q: float = Data.GEAR_QUALITY[rarity] * rng.randf_range(0.6, 1.0)
+		var add: float = st.per * q
+		if st.get("round", false):
+			add = maxf(1.0, roundf(add))
+		if st.kind == "mul":
+			stats[key] = stats.get(key, 1.0) * (1.0 + add)
+		else:
+			stats[key] = stats.get(key, 0.0) + add
+	var top: String = pool[0]
+	var prefixes: Array = Data.GEAR_PREFIX[rarity]
+	var bases: Array = Data.GEAR_BASES[slot]
+	var name := "%s %s %s" % [prefixes[rng.randi() % prefixes.size()], bases[rng.randi() % bases.size()], Data.GEAR_SUFFIX[top]]
+	var it := {"id": int(gear.next_id), "slot": slot, "rarity": rarity, "name": name, "stats": stats, "locked": false}
+	gear.next_id = int(gear.next_id) + 1
+	return it
+
+
+func add_item(it: Dictionary) -> void:
+	gear.found = int(gear.found) + 1
+	if it.rarity <= int(gear.autosalvage):
+		_salvage_value(it)
+		item_dropped.emit(it.merged({"salvaged": true}))
+		return
+	gear.inv.append(it)
+	while gear.inv.size() > Data.GEAR_INV_MAX:
+		var worst := -1
+		for i in gear.inv.size():
+			if gear.inv[i].locked:
+				continue
+			if worst < 0 or item_score(gear.inv[i]) < item_score(gear.inv[worst]):
+				worst = i
+		if worst < 0:
+			break
+		_salvage_value(gear.inv[worst])
+		gear.inv.remove_at(worst)
+	if headless:
+		_auto_equip(it)
+	item_dropped.emit(it)
+	changed.emit()
+
+
+func item_score(it: Dictionary) -> float:
+	var sc := 0.0
+	for k in it.stats:
+		var v: float = it.stats[k]
+		if Data.GEAR_STATS[k].kind == "mul":
+			sc += N.log10(v) * (3.0 if k in ["luck", "chance"] else 1.0)
+		else:
+			sc += v * {"quick": 1.0, "streak_cap": 0.01, "offline": 0.5, "drop": 0.5}.get(k, 0.1)
+	return sc
+
+
+func _auto_equip(it: Dictionary) -> void:
+	var cur_it: Dictionary = gear.equipped.get(it.slot, {})
+	if cur_it.is_empty() or item_score(it) > item_score(cur_it):
+		equip(it.id)
+
+
+func find_item(id: int) -> int:
+	for i in gear.inv.size():
+		if int(gear.inv[i].id) == id:
+			return i
+	return -1
+
+
+func equip(id: int) -> void:
+	var i := find_item(id)
+	if i < 0:
+		return
+	var it: Dictionary = gear.inv[i]
+	gear.inv.remove_at(i)
+	if gear.equipped.has(it.slot):
+		gear.inv.append(gear.equipped[it.slot])
+	gear.equipped[it.slot] = it
+	recompute()
+	changed.emit()
+
+
+func unequip(slot: String) -> void:
+	if not gear.equipped.has(slot):
+		return
+	gear.inv.append(gear.equipped[slot])
+	gear.equipped.erase(slot)
+	recompute()
+	changed.emit()
+
+
+func salvage(id: int) -> float:
+	var i := find_item(id)
+	if i < 0 or gear.inv[i].locked:
+		return N.ZERO
+	var v := _salvage_value(gear.inv[i])
+	gear.inv.remove_at(i)
+	changed.emit()
+	return v
+
+
+func salvage_value(it: Dictionary) -> float:
+	var r: int = it.rarity
+	var flat := float(r + 1) * 1.0 + 1.0
+	var rel: float = cur.shards + N.log10(0.01 * (r + 1)) if not N.is_zero(cur.shards) else N.ZERO
+	return maxf(flat, rel)
+
+
+func _salvage_value(it: Dictionary) -> float:
+	var v := salvage_value(it)
+	gain("shards", v)
+	return v
+
+
 # ================================================================== star systems
 
 func _offer_systems() -> void:
@@ -801,6 +968,8 @@ func _apply_outcome(o: Dictionary, src: String) -> void:
 	if o.has("income_s") and not N.is_zero(income_rate):
 		gain("coins", income_rate + N.log10(o.income_s))
 	super_rolls += int(o.get("super", 0))
+	if o.has("item"):
+		add_item(make_item(int(life.best_tier), int(o.item)))
 	var cols := {"coin": UI_GOLD, "luck": UI_GREEN, "chance": UI_PURPLE, "shard": UI_CYAN}
 	for bk in ["buff_coin", "buff_luck", "buff_chance", "buff_shard"]:
 		if o.has(bk):
@@ -1039,7 +1208,7 @@ func to_dict() -> Dictionary:
 		"cur": cur, "levels": levels, "time": time, "streak": streak, "charge": charge,
 		"super_rolls": super_rolls, "run": run, "asc": asc, "trn": trn, "life": life,
 		"settings": settings, "cards": {"progress": cards.progress}, "wheel": wheel,
-		"income_rate": income_rate, "space": space,
+		"income_rate": income_rate, "space": space, "gear": gear,
 	}
 
 
@@ -1082,6 +1251,14 @@ func load_game() -> void:
 	if not Data.SYSTEMS.has(space.system):
 		space.system = "home"
 	space.event = {}
+	_merge(gear, d.get("gear", {}))
+	gear.next_id = int(gear.next_id)
+	gear.autosalvage = int(gear.autosalvage)
+	gear.found = int(gear.found)
+	for it in gear.inv:
+		_fix_item(it)
+	for sl in gear.equipped:
+		_fix_item(gear.equipped[sl])
 	for k in ["rolls", "best_tier", "best_combo", "hands", "best_hand", "spins", "jackpots", "wheel_spins"]:
 		life[k] = int(life[k])
 	for i in life.tiers.size():
