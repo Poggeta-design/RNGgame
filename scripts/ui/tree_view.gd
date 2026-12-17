@@ -72,7 +72,7 @@ func setup(m) -> void:
 		hovered = ""
 		tooltip.visible = false)
 	frame.add_child(canvas)
-	info_label = UI.label("Drag to pan  ·  Mouse wheel to zoom  ·  Click to buy  ·  Shift+Click to buy max  ·  Right-click to recenter", 13, UI.DIM)
+	info_label = UI.label("Green + = buy now  ·  Gold arc = how close you are  ·  Drag to pan  ·  Wheel to zoom  ·  Click to buy  ·  Shift+Click to buy max  ·  Right-click to recenter", 13, UI.DIM)
 	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(info_label)
 	# tooltip
@@ -114,7 +114,14 @@ func _process(delta: float) -> void:
 
 
 func refresh() -> void:
+	var ready := {}
+	for id in Data.nodes():
+		var nd0: Dictionary = Data.nodes()[id]
+		if Game.can_buy(id):
+			ready[nd0.tree] = ready.get(nd0.tree, 0) + 1
 	for k in tab_buttons:
+		var n: int = ready.get(k, 0)
+		tab_buttons[k].text = Data.TREES[k].name.to_upper() + ("  •%d" % n if n > 0 else "")
 		tab_buttons[k].visible = Game.tree_unlocked(k)
 		tab_buttons[k].modulate = Color.WHITE if k == tree_id else Color(1, 1, 1, 0.6)
 	var tr: Dictionary = Data.TREES[tree_id]
@@ -122,6 +129,8 @@ func refresh() -> void:
 	var text := "%s %s %s" % [UI.CUR_GLYPH[c], N.fmt(Game.cur[c]), UI.CUR_NAMES[c]]
 	if tree_id == "main" and not N.is_zero(Game.cur.shards):
 		text += "    %s %s Shards" % [UI.CUR_GLYPH.shards, N.fmt(Game.cur.shards)]
+	var here: int = ready.get(tree_id, 0)
+	text += "      " + ("%d upgrade%s ready" % [here, "" if here == 1 else "s"] if here > 0 else "nothing affordable yet")
 	cur_label.text = text
 	cur_label.add_theme_color_override("font_color", UI.CUR_COLORS[c])
 	autobuy_btn.visible = Game.stat("autobuy") > 0.0 and tree_id == "main"
@@ -362,15 +371,20 @@ func _draw_tree() -> void:
 		var b := _to_screen(nd.pos)
 		var col := _node_color(nd)
 		if Game.node_level(id) > 0:
-			canvas.draw_line(a, b, Color(col, 0.25), 9.0 * zoom, true)
-			canvas.draw_line(a, b, Color(col, 0.9), 2.5 * zoom, true)
-			# energy pulse travelling along owned edges
-			var k := fmod(t * 0.6 + nd.pos.length() * 0.001, 1.0)
-			canvas.draw_circle(a.lerp(b, k), 3.0 * zoom, Color(col.lightened(0.5), 0.9))
-		elif st == "locked":
-			canvas.draw_dashed_line(a, b, Color(UI.FAINT, 0.35), 1.5, 6.0 * zoom)
+			canvas.draw_line(a, b, Color(col, 0.18), 10.0 * zoom, true)
+			canvas.draw_line(a, b, Color(col, 0.85), 2.5 * zoom, true)
+			var k := fmod(t * 0.5 + nd.pos.length() * 0.001, 1.0)
+			canvas.draw_circle(a.lerp(b, k), 2.5 * zoom, Color(col.lightened(0.6), 0.9))
+			if st == "owned_afford":
+				_flow(a, b, col)
+		elif st == "afford":
+			# a live path: energy flows from the owned parent toward the node you can buy
+			canvas.draw_line(a, b, Color(col, 0.25), 6.0 * zoom, true)
+			_flow(a, b, col)
+		elif st == "locked" or st == "secret":
+			canvas.draw_dashed_line(a, b, Color(UI.FAINT, 0.5), 1.5, 6.0 * zoom)
 		else:
-			canvas.draw_line(a, b, Color(col, 0.35), 2.0 * zoom, true)
+			canvas.draw_line(a, b, Color(col, 0.3), 1.5 * zoom, true)
 	# nodes
 	for id in nodes:
 		var nd: Dictionary = nodes[id]
@@ -383,60 +397,86 @@ func _draw_tree() -> void:
 		var r := _radius(nd) * zoom
 		var col := _node_color(nd)
 		var lv := Game.node_level(id)
+		var max_lv: int = nd.max
 		var pop := 0.0
 		if pops.has(id):
 			pop = maxf(0.0, 1.0 - (t - pops[id]) * 3.0)
-		r *= 1.0 + pop * 0.3
+		var can := st == "afford" or st == "owned_afford"
+		var breathe := 0.5 + 0.5 * sin(t * 4.0 + nd.pos.x * 0.01)
+		r *= 1.0 + pop * 0.3 + (0.05 * breathe if can else 0.0)
 		if hovered == id:
 			r *= 1.08
+		if pop > 0.0:
+			canvas.draw_arc(p, r * (1.0 + (1.0 - pop) * 1.2), 0, TAU, 48, Color(col, pop), 3.0 * pop, true)
 		match st:
 			"locked", "secret":
-				canvas.draw_circle(p, r, Color(0.04, 0.06, 0.13, 0.95))
-				canvas.draw_arc(p, r, 0, TAU, 40, Color(UI.FAINT, 0.6), 1.5, true)
-				_center_text(fb, p, "?", int(r * 0.9), Color(UI.FAINT, 0.8))
+				canvas.draw_circle(p, r, Color(0.03, 0.05, 0.11, 0.95))
+				canvas.draw_arc(p, r, 0, TAU, 40, Color(UI.FAINT, 0.7), 1.5, true)
+				_center_text(fb, p, "?", int(r * 0.9), Color(UI.FAINT, 0.9))
 				continue
-		var glow_a := 0.0
-		var fill := Color(0.04, 0.06, 0.13, 0.97)
-		var ring := Color(col, 0.45)
-		var text_col := Color(col, 0.6)
+		var fill := Color(0.03, 0.05, 0.12, 0.97)
+		var ring := Color(col, 0.35)
+		var text_col := Color(col, 0.45)
+		var ring_w := 1.5
 		match st:
 			"maxed":
-				fill = Color(col.r * 0.45, col.g * 0.45, col.b * 0.45, 1.0)
-				ring = col.lightened(0.3)
+				fill = Color(col.r * 0.4, col.g * 0.4, col.b * 0.4, 1.0)
+				ring = Color(col.lightened(0.5), 0.9)
 				text_col = Color.WHITE
-				glow_a = 0.0
+				ring_w = 2.0
 			"owned", "owned_afford":
-				fill = Color(col.r * 0.25, col.g * 0.25, col.b * 0.25, 1.0)
+				fill = Color(col.r * 0.22, col.g * 0.22, col.b * 0.26, 1.0)
 				ring = col
-				text_col = col.lightened(0.4)
-				glow_a = 0.0
+				text_col = col.lightened(0.45)
+				ring_w = 2.0
 			"afford":
-				ring = col
-				text_col = col
-			"available":
-				ring = Color(col, 0.35)
-				text_col = Color(col, 0.45)
-		if st == "afford" or st == "owned_afford":
-			glow_a = 0.18
-		if glow_a > 0.0:
-			canvas.draw_arc(p, r + 4.0 * zoom, 0, TAU, 48, Color(col, glow_a * 2.0), 1.5, true)
+				fill = Color(col.r * 0.12, col.g * 0.12, col.b * 0.18, 1.0)
+				ring = col.lightened(0.3)
+				text_col = col.lightened(0.5)
+				ring_w = 3.0
+		# buyable: sonar rings pulse outward and the node is ringed in white light
+		if can:
+			for i in 2:
+				var k := fmod(t * 0.9 + i * 0.5, 1.0)
+				canvas.draw_arc(p, r * (1.05 + k * 0.7), 0, TAU, 48, Color(col.lightened(0.3), (1.0 - k) * 0.55), 2.0, true)
+			canvas.draw_circle(p, r * 1.25, Color(col, 0.10 + 0.08 * breathe))
 		if nd.kind == "keystone":
 			var pts := PackedVector2Array()
 			for i in 6:
 				pts.append(p + Vector2.from_angle(TAU * i / 6.0 + PI / 6.0) * r)
 			canvas.draw_colored_polygon(pts, fill)
 			pts.append(pts[0])
-			canvas.draw_polyline(pts, ring, 2.5, true)
+			canvas.draw_polyline(pts, ring, ring_w + 0.5, true)
 		else:
 			canvas.draw_circle(p, r, fill)
-			canvas.draw_arc(p, r, 0, TAU, 48, ring, 2.5 if nd.kind == "notable" else 2.0, true)
+			# soft highlight so nodes read as little orbs
+			canvas.draw_circle(p + Vector2(-r * 0.28, -r * 0.3), r * 0.45, Color(1, 1, 1, 0.04 if st == "available" else 0.08))
+			canvas.draw_arc(p, r, 0, TAU, 48, ring, ring_w, true)
 			if nd.kind == "notable":
-				canvas.draw_arc(p, r + 5 * zoom, 0, TAU, 48, Color(ring, 0.35), 1.0, true)
-		# level progress arc
-		var max_lv: int = nd.max
+				canvas.draw_arc(p, r + 5 * zoom, 0, TAU, 48, Color(ring, 0.4), 1.0, true)
+		# not affordable yet: an arc fills up as you get closer to the price
+		if (st == "available" or st == "owned") and lv < max_lv:
+			var have: float = Game.cur[nd.cur]
+			var frac := clampf(pow(10.0, have - Game.node_cost(id)), 0.0, 1.0) if not N.is_zero(have) else 0.0
+			if frac > 0.01:
+				canvas.draw_arc(p, r + 4.0 * zoom, -PI / 2.0, -PI / 2.0 + TAU * frac, 48, Color(UI.GOLD, 0.75), 2.5 * zoom, true)
+		# level progress arc inside the ring
 		if max_lv > 1 and lv > 0:
 			canvas.draw_arc(p, r - 4 * zoom, -PI / 2, -PI / 2 + TAU * lv / max_lv, 40, Color(Color.WHITE, 0.75), 2.5 * zoom, true)
 		_center_text(fb, p, _glyph(nd), int(r * 0.95), text_col)
+		# "+" badge on anything you can buy right now
+		if can:
+			var bp := p + Vector2(r * 0.75, -r * 0.75)
+			var br2 := maxf(9.0, 10.0 * zoom)
+			canvas.draw_circle(bp, br2 + 1.5, Color(0.02, 0.04, 0.1, 1.0))
+			canvas.draw_circle(bp, br2, UI.GREEN)
+			_center_text(fb, bp + Vector2(0, -0.5), "+", int(br2 * 1.7), Color(0.02, 0.08, 0.05))
+		if st == "maxed" and nd.kind != "keystone":
+			var bp := p + Vector2(r * 0.75, -r * 0.75)
+			var br2 := maxf(6.0, 7.0 * zoom)
+			canvas.draw_circle(bp, br2 + 1.5, Color(0.02, 0.04, 0.1, 1.0))
+			canvas.draw_circle(bp, br2, Color(col.lightened(0.4), 1.0))
+			_center_text(fb, bp, "✓", int(br2 * 1.5), Color(0.02, 0.04, 0.1))
 		if zoom >= 0.6 and max_lv > 1:
 			var lt := "%d/%d" % [lv, max_lv]
 			var fs := int(11 * clampf(zoom, 0.8, 1.4))
@@ -456,6 +496,21 @@ func _draw_labels(labels: Array) -> void:
 		var r := Rect2(l[0] - Vector2(w / 2.0 + 7, fs * 0.5 + 5), Vector2(w + 14, fs + 10))
 		canvas.draw_style_box(UI.box(Color(0.03, 0.05, 0.11, 0.9), Color.TRANSPARENT, 4, 0, 0.0, 0.0), r)
 		canvas.draw_string(f, l[0] + Vector2(-w / 2.0, fs * 0.38), l[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(UI.DIM, 0.9))
+
+
+func _flow(a: Vector2, b: Vector2, col: Color) -> void:
+	var len := a.distance_to(b)
+	if len < 1.0:
+		return
+	var dir := (b - a) / len
+	var step := 18.0 * zoom
+	var shift := fmod(t * 60.0 * zoom, step)
+	var d := shift
+	while d < len:
+		var q := a + dir * d
+		var k := d / len
+		canvas.draw_line(q, q + dir * step * 0.45, Color(col.lightened(0.5), 0.35 + 0.55 * k), 2.5 * zoom, true)
+		d += step
 
 
 func _center_text(f: Font, p: Vector2, txt: String, fs: int, col: Color) -> void:

@@ -13,7 +13,8 @@ signal wheel_spun(result: Dictionary)
 signal bought(node_id: String)
 
 const SAVE_PATH := "user://save.json"
-const SAVE_VERSION := 1
+## Bumped to 2 with the rebalance: older saves are discarded so everyone starts fresh.
+const SAVE_VERSION := 2
 const MAX_VISIBLE_RPS := 20.0
 
 ## Prestige layers: requirement (log10 of the source amount) and divisor.
@@ -60,6 +61,10 @@ func _ready() -> void:
 
 
 func new_game() -> void:
+	income_rate = N.ZERO
+	income_window = N.ZERO
+	income_acc = 0.0
+	offline_report = {}
 	cur = {"coins": N.ZERO, "shards": N.ZERO, "fortune": N.ZERO, "fate": N.ZERO, "destiny": N.ZERO}
 	levels = {}
 	time = 0.0
@@ -611,6 +616,10 @@ func prestige(layer: int) -> bool:
 		return false
 	var g := prestige_gain(layer)
 	var L: Dictionary = LAYERS[layer]
+	# income is measured again from scratch, so offline gains follow the new run
+	income_rate = N.ZERO
+	income_window = N.ZERO
+	income_acc = 0.0
 	# wipe everything at or below this layer
 	var wipe_trees := ["main"]
 	if layer >= 1:
@@ -896,6 +905,9 @@ func load_game() -> void:
 	var txt := FileAccess.get_file_as_string(SAVE_PATH)
 	var d = JSON.parse_string(txt)
 	if typeof(d) != TYPE_DICTIONARY:
+		return
+	if int(d.get("version", 0)) < SAVE_VERSION:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 		return
 	_merge(cur, d.get("cur", {}))
 	levels = {}
