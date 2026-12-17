@@ -265,7 +265,7 @@ func view_unlocked(id: String) -> bool:
 		"wheel": return Game.stat("wheel") > 0.0
 		"prestige": return Game.run.coins >= 7.0 or Game.life.prestiges[0] > 0
 		"codex": return Game.life.rolls >= 20
-		"gear": return int(Game.gear.found) > 0
+		"gear": return true
 	return true
 
 

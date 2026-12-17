@@ -188,7 +188,15 @@ func _detail() -> void:
 		c.queue_free()
 	var it := _item_by_sel()
 	if it.is_empty():
-		detail.add_child(UI.label("Click an item to see its stats.", 14, UI.DIM))
+		var msg := "Click an item to see its stats."
+		if Game.gear.inv.is_empty() and Game.gear.equipped.is_empty():
+			if Game.life.prestiges[0] < 1:
+				msg = "Your cargo bay opens after your first Cash Out. After that, rolls can drop gear (rarer rolls drop better items)."
+			else:
+				msg = "No gear yet. Keep rolling: any roll can drop an item (at most one every 2 minutes), and rarer rolls drop better gear. Cargo Pod events give guaranteed loot."
+		var l := UI.label(msg, 14, UI.DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.add_child(l)
 		return
 	var col: Color = Data.GEAR_RARITIES[it.rarity].color
 	var nm := UI.label(it.name, 20, col, "title", 800, true)
