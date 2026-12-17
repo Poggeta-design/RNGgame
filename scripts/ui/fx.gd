@@ -1,0 +1,138 @@
+extends Control
+## Overlay for juice: floating numbers, particle bursts, big callouts and toasts.
+
+var dot_tex: Texture2D
+var toasts: VBoxContainer
+var callout_box: VBoxContainer
+var live_floats := 0
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 32
+	gt.height = 32
+	dot_tex = gt
+	toasts = UI.vbox(6)
+	toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toasts.position = Vector2(0, 92)
+	toasts.custom_minimum_size = Vector2(440, 0)
+	toasts.alignment = BoxContainer.ALIGNMENT_BEGIN
+	add_child(toasts)
+	callout_box = UI.vbox(0)
+	callout_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(callout_box)
+
+
+func float_text(pos: Vector2, text: String, color: Color, size: int = 26, rise: float = 90.0) -> void:
+	if live_floats > 40:
+		return
+	live_floats += 1
+	var l := UI.label(text, size, color, "title", 800)
+	l.add_theme_constant_override("outline_size", 5)
+	l.add_theme_color_override("font_outline_color", Color(0.04, 0.0, 0.08, 0.85))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(l)
+	l.reset_size()
+	l.position = pos - l.size / 2.0 + Vector2(randf_range(-30, 30), 0)
+	l.pivot_offset = l.size / 2.0
+	l.scale = Vector2(0.6, 0.6)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(l, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "position:y", l.position.y - rise, 1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "modulate:a", 0.0, 0.5).set_delay(0.7)
+	tw.chain().tween_callback(func():
+		live_floats -= 1
+		l.queue_free())
+
+
+func burst(pos: Vector2, color: Color, amount: int = 30, speed: float = 380.0, life: float = 0.9) -> void:
+	var p := CPUParticles2D.new()
+	p.position = pos
+	p.one_shot = true
+	p.emitting = false
+	p.amount = clampi(amount, 4, 220)
+	p.lifetime = life
+	p.explosiveness = 0.95
+	p.texture = dot_tex
+	p.direction = Vector2.UP
+	p.spread = 180.0
+	p.gravity = Vector2(0, 260)
+	p.initial_velocity_min = speed * 0.35
+	p.initial_velocity_max = speed
+	p.damping_min = 40.0
+	p.damping_max = 120.0
+	p.scale_amount_min = 0.25
+	p.scale_amount_max = 0.8
+	var ramp := Gradient.new()
+	ramp.set_color(0, color.lightened(0.5))
+	ramp.set_color(1, Color(color, 0.0))
+	p.color_ramp = ramp
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	p.material = mat
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(life + 0.3).timeout.connect(p.queue_free)
+
+
+func callout(text: String, sub: String, color: Color, size: int = 64) -> void:
+	for c in callout_box.get_children():
+		c.queue_free()
+	var l := UI.label(text, size, color, "title", 900, true)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UI.set_glow(l, color, 0.9)
+	l.add_theme_constant_override("outline_size", 6)
+	l.add_theme_color_override("font_outline_color", Color(0.05, 0.0, 0.1, 0.9))
+	callout_box.add_child(l)
+	if sub != "":
+		var s := UI.label(sub, int(size * 0.38), Color.WHITE, "title", 700, true)
+		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		UI.set_glow(s, color, 0.7)
+		callout_box.add_child(s)
+	callout_box.reset_size()
+	await get_tree().process_frame
+	callout_box.reset_size()
+	callout_box.pivot_offset = callout_box.size / 2.0
+	callout_box.position = Vector2(size_x() / 2.0, get_viewport_rect().size.y * 0.27) - callout_box.size / 2.0
+	callout_box.modulate.a = 1.0
+	callout_box.scale = Vector2(0.4, 0.4)
+	callout_box.rotation = randf_range(-0.06, 0.06)
+	var tw := create_tween()
+	tw.tween_property(callout_box, "scale", Vector2(1.08, 1.08), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(callout_box, "scale", Vector2.ONE, 0.1)
+	tw.tween_interval(0.9)
+	tw.tween_property(callout_box, "modulate:a", 0.0, 0.45)
+
+
+func size_x() -> float:
+	return get_viewport_rect().size.x
+
+
+func toast(text: String, color: Color) -> void:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", UI.box(Color(0.06, 0.02, 0.12, 0.92), color, 10, 1, 10.0, 10.0))
+	var l := UI.label(text, 18, Color.WHITE, "body", 700)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UI.set_glow(l, color, 0.5)
+	p.add_child(l)
+	toasts.add_child(p)
+	toasts.position.x = size_x() - 440.0 - 24.0
+	while toasts.get_child_count() > 5:
+		toasts.get_child(0).free()
+	p.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(p, "modulate:a", 1.0, 0.2)
+	tw.tween_interval(3.2)
+	tw.tween_property(p, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(p.queue_free)

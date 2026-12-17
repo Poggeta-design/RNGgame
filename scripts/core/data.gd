@@ -102,7 +102,7 @@ const SLOT_SYMBOLS := [
 	{"id": "cherry", "glyph": "🍒", "text": "CHERRY", "w": 30.0, "color": Color("ff3d6e")},
 	{"id": "clover", "glyph": "☘", "text": "CLOVER", "w": 22.0, "color": Color("4dff7a")},
 	{"id": "bell", "glyph": "♪", "text": "BELL", "w": 18.0, "color": Color("ffd23f")},
-	{"id": "bar", "glyph": "▬", "text": "BAR", "w": 14.0, "color": Color("9aa6c4")},
+	{"id": "bar", "glyph": "BAR", "text": "BAR", "w": 14.0, "color": Color("9aa6c4")},
 	{"id": "star", "glyph": "★", "text": "STAR", "w": 8.0, "color": Color("6ff7ff")},
 	{"id": "diamond", "glyph": "◆", "text": "DIAMOND", "w": 5.0, "color": Color("3fd8ff")},
 	{"id": "seven", "glyph": "7", "text": "SEVEN", "w": 3.0, "color": Color("ff6a1f")},
