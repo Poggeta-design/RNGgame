@@ -10,6 +10,8 @@ var rays := 0.0
 var t := 0.0
 var hover := false
 var charge_frac := 0.0
+var cd := 0.0
+var ready_flash := 0.0
 
 
 func _ready() -> void:
@@ -35,6 +37,11 @@ func _process(delta: float) -> void:
 	if tier >= Data.TIERS.size() - 1:
 		target_color = Data.tier_color(tier, t)
 	color = color.lerp(target_color, minf(1.0, delta * 8.0))
+	var new_cd := Game.cooldown_frac()
+	if cd > 0.0 and new_cd <= 0.0:
+		ready_flash = 1.0
+	cd = new_cd
+	ready_flash = move_toward(ready_flash, 0.0, delta * 4.0)
 	queue_redraw()
 
 
@@ -75,6 +82,14 @@ func _draw() -> void:
 	# charge arc (battery)
 	if charge_frac > 0.0:
 		draw_arc(c, r * 1.56, -PI / 2.0, -PI / 2.0 + TAU * charge_frac, 64, Color(UI.CYAN, 0.8), 4.0, true)
+	# manual-roll cooldown: a track that refills clockwise, then a quick flash when ready
+	var cr := r * 1.06
+	draw_arc(c, cr, 0.0, TAU, 96, Color(0.0, 0.0, 0.0, 0.35), 6.0, true)
+	if cd > 0.0:
+		var fill := 1.0 - cd
+		draw_arc(c, cr, -PI / 2.0, -PI / 2.0 + TAU * fill, 96, Color(color.lightened(0.4), 0.9), 4.0, true)
+	else:
+		draw_arc(c, cr, 0.0, TAU, 96, Color(color.lightened(0.5), 0.35 + 0.65 * ready_flash), 2.0 + 4.0 * ready_flash, true)
 	# orbiting sparks
 	for i in 8:
 		var a := t * (0.6 + i * 0.07) + i * 0.8
@@ -85,4 +100,6 @@ func _draw() -> void:
 	var txt := "ROLL"
 	var fs := int(r * 0.32)
 	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	draw_string(f, c + Vector2(-w / 2.0, fs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.05, 0.0, 0.1, 0.75))
+	var pos := c + Vector2(-w / 2.0, fs * 0.35)
+	draw_string_outline(f, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(1, 1, 1, 0.35 - 0.2 * cd))
+	draw_string(f, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.05, 0.0, 0.1, 0.8 - 0.4 * cd))

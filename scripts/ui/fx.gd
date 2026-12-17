@@ -102,7 +102,7 @@ func callout(text: String, sub: String, color: Color, size: int = 64) -> void:
 	await get_tree().process_frame
 	callout_box.reset_size()
 	callout_box.pivot_offset = callout_box.size / 2.0
-	callout_box.position = Vector2(size_x() / 2.0, get_viewport_rect().size.y * 0.27) - callout_box.size / 2.0
+	callout_box.position = Vector2(size_x() / 2.0, get_viewport_rect().size.y * 0.42) - callout_box.size / 2.0
 	callout_box.modulate.a = 1.0
 	callout_box.scale = Vector2(0.4, 0.4)
 	callout_box.rotation = randf_range(-0.06, 0.06)

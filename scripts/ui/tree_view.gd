@@ -442,7 +442,9 @@ func _draw_tree() -> void:
 			var lt := "%d/%d" % [lv, max_lv]
 			var fs := int(11 * clampf(zoom, 0.8, 1.4))
 			var w := fb.get_string_size(lt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			canvas.draw_string(fb, p + Vector2(-w / 2.0, r + fs + 2), lt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(text_col, 0.9))
+			var pill := Rect2(p + Vector2(-w / 2.0 - 5, r + 3), Vector2(w + 10, fs + 4))
+			canvas.draw_style_box(UI.box(Color(0.03, 0.01, 0.07, 0.85), Color(text_col, 0.25), 6, 1, 0.0, 0.0), pill)
+			canvas.draw_string(fb, p + Vector2(-w / 2.0, r + fs + 2), lt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(text_col, 0.95))
 	if zoom >= 0.5:
 		_draw_labels(labels)
 

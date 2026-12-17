@@ -67,7 +67,7 @@ func new_game() -> void:
 	streak = 0
 	charge = 0
 	super_rolls = 0
-	run = {"coins": N.ZERO, "rolls": 0, "time": 0.0}
+	run = {"coins": N.ZERO, "rolls": 0, "time": 0.0, "best_tier": 0, "best_combo": 0, "best_roll": N.ZERO}
 	asc = {"fortune": N.ZERO}
 	trn = {"fate": N.ZERO}
 	life = {
@@ -208,6 +208,27 @@ func tier_value(t: int) -> float:
 
 # ================================================================== rolling
 
+## Manual rolls (click / Space) have a cooldown so mashing can't outpace the economy.
+const BASE_ROLL_CD := 0.8
+var manual_cd := 0.0
+
+
+func roll_cooldown() -> float:
+	return BASE_ROLL_CD / (1.0 + stat("quick"))
+
+
+func cooldown_frac() -> float:
+	return clampf(manual_cd / roll_cooldown(), 0.0, 1.0)
+
+
+func try_manual_roll() -> bool:
+	if manual_cd > 0.0:
+		return false
+	manual_cd = roll_cooldown()
+	roll(true)
+	return true
+
+
 func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 	var luck := luck_now()
 	var tier := sample_tier(luck)
@@ -332,6 +353,11 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 		life.best_combo = count
 	if coins > life.best_roll:
 		life.best_roll = coins
+	run.best_tier = maxi(int(run.best_tier), tier)
+	if fired.size() > 0:
+		run.best_combo = maxi(int(run.best_combo), count)
+	if coins > run.best_roll:
+		run.best_roll = coins
 	for id in fired:
 		life.mods[id] = life.mods.get(id, 0) + 1
 	var first_infinite := false
@@ -390,6 +416,7 @@ func _process(delta: float) -> void:
 
 func tick(delta: float) -> void:
 	time += delta
+	manual_cd = maxf(0.0, manual_cd - delta)
 	run.time += delta
 	life.time += delta
 	# buffs
@@ -599,7 +626,7 @@ func prestige(layer: int) -> bool:
 			levels.erase(id)
 	cur.coins = N.ZERO
 	cur.shards = N.ZERO
-	run = {"coins": N.ZERO, "rolls": 0, "time": 0.0}
+	run = {"coins": N.ZERO, "rolls": 0, "time": 0.0, "best_tier": 0, "best_combo": 0, "best_roll": N.ZERO}
 	buffs.clear()
 	streak = 0
 	charge = 0
@@ -882,6 +909,8 @@ func load_game() -> void:
 	super_rolls = int(d.get("super_rolls", 0))
 	_merge(run, d.get("run", {}))
 	run.rolls = int(run.rolls)
+	run.best_tier = int(run.best_tier)
+	run.best_combo = int(run.best_combo)
 	_merge(asc, d.get("asc", {}))
 	_merge(trn, d.get("trn", {}))
 	_merge(life, d.get("life", {}))

@@ -143,7 +143,7 @@ const BASE_STATS := {
 	"fortune": 0.0, "fate": 0.0, "destiny": 0.0, "cards": 0.0, "card_speed": 0.0,
 	"hand_mult": 0.0, "hand_dur": 45.0, "cards_auto": 0.0, "slots": 0.0, "slot_speed": 0.0,
 	"slot_luck": 0.0, "slot_mult": 0.0, "wheel": 0.0, "wheel_speed": 0.0, "wheel_power": 0.0,
-	"wheel_slots": 0.0, "start": 0.0, "highroller": 0.0, "autoprestige": 0.0,
+	"wheel_slots": 0.0, "quick": 0.0, "start": 0.0, "highroller": 0.0, "autoprestige": 0.0,
 }
 
 
@@ -160,6 +160,7 @@ static func fx_text(key: String, v: float) -> String:
 		"shard": return "x%s Shards" % _num(v)
 		"luck": return "x%s Luck" % _num(v)
 		"speed": return "+%s auto-rolls/sec" % _num(v)
+		"quick": return "+%s%% manual roll speed" % _num(v * 100.0)
 		"auto": return "Unlock Auto-Roll"
 		"chance": return "x%s all trigger chances" % _num(v)
 		"power": return "+%s modifier power" % _num(v)
@@ -224,6 +225,9 @@ static func nodes() -> Dictionary:
 	return _nodes
 
 
+const MAIN_DISCOUNT := 0.4
+
+
 static func _n(tree: String, id: String, name: String, branch: String, parent: String, depth: int,
 		lane: float, cost: float, growth: float, max_lv: int, fx: Dictionary,
 		kind: String = "small", cur: String = "", reveal: Dictionary = {}) -> void:
@@ -237,6 +241,9 @@ static func _n(tree: String, id: String, name: String, branch: String, parent: S
 	# deep main-tree nodes are a long-term goal, not something one run buys out
 	if tree == "main" and depth > 3:
 		cost += pow(depth - 3, 2.0) * 2.5
+	# manual rolls have a cooldown, so main-tree prices sit lower to match
+	if tree == "main" and cur == "":
+		cost = maxf(minf(cost, 1.0), cost - MAIN_DISCOUNT)
 	if depth > 0:
 		var r := depth * float(t.spacing)
 		pos = Vector2.from_angle(angle + lane * 82.0 / r) * r
@@ -331,6 +338,8 @@ static func _build_nodes() -> void:
 	# speed / automation
 	_n(M, "a1", "Auto-Roller", "speed", "origin", 1, 0, 2.0, 1.0, 1, {"auto": 1.0, "speed": 0.5}, "notable")
 	_n(M, "a2", "Greased Gears", "speed", "a1", 2, 0, 3.0, 5.0, 12, {"speed": 0.25})
+	_n(M, "q1", "Quick Hands", "speed", "a1", 2, -1, 2.5, 3.0, 5, {"quick": 0.1})
+	_n(M, "q2", "Nimble Fingers", "speed", "a4", 4, -1.5, 8.0, 6.0, 5, {"quick": 0.15})
 	_n(M, "a3", "Patience", "speed", "a1", 2, 1, 4.0, 4.0, 5, {"offline": 0.05})
 	_n(M, "a4", "Turbo", "speed", "a2", 3, 0, 5.5, 8.0, 12, {"speed": 0.5})
 	_n(M, "a5", "Auto-Buyer", "speed", "a2", 3, -1, 11.0, 1.0, 1, {"autobuy": 1.0}, "notable")

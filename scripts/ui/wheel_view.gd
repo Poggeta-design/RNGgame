@@ -173,7 +173,11 @@ func _draw_wheel() -> void:
 		var txt: String = w.name.to_upper()
 		var fs := 15 if n <= 8 else 12
 		var sz := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-		wheel_ctl.draw_set_transform(lp, mid + PI / 2.0, Vector2.ONE)
+		# keep labels readable: text on the lower half is turned the other way up
+		var rot := mid + PI / 2.0
+		if fposmod(mid, TAU) < PI:
+			rot = mid - PI / 2.0
+		wheel_ctl.draw_set_transform(lp, rot, Vector2.ONE)
 		wheel_ctl.draw_string(f, Vector2(-sz.x / 2.0, fs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col.lightened(0.3))
 		wheel_ctl.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	wheel_ctl.draw_arc(c, r, 0, TAU, 96, UI.ORANGE, 4.0, true)

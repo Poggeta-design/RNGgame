@@ -64,8 +64,18 @@ class Reel extends Control:
 		var tf := UI.font("title", 700)
 		var tsz := tf.get_string_size(sym.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 		draw_string(tf, Vector2(c.x - tsz.x / 2.0, r.end.y - 16), sym.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(col, 0.8))
-		# glass shine
-		draw_rect(Rect2(6, 6, size.x - 12, size.y * 0.22), Color(1, 1, 1, 0.035))
+		# drum shading: the reel darkens toward top and bottom like a real cylinder
+		var bands := 10
+		var bh := (size.y - 8.0) * 0.28 / bands
+		for i in bands:
+			var a := 0.55 * (1.0 - float(i) / bands)
+			draw_rect(Rect2(4, 4 + i * bh, size.x - 8, bh + 1), Color(0, 0, 0, a * 0.5))
+			draw_rect(Rect2(4, size.y - 4 - (i + 1) * bh, size.x - 8, bh + 1), Color(0, 0, 0, a * 0.5))
+		# glass highlight and payline
+		draw_rect(Rect2(10, size.y * 0.3, 3, size.y * 0.4), Color(1, 1, 1, 0.05))
+		var pl := Color(border, 0.35 if not win else 0.8)
+		draw_line(Vector2(4, c.y), Vector2(14, c.y), pl, 2.0)
+		draw_line(Vector2(size.x - 14, c.y), Vector2(size.x - 4, c.y), pl, 2.0)
 
 
 func setup(m) -> void:

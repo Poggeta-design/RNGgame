@@ -28,10 +28,7 @@ func _init() -> void:
 		t += dt
 		g.tick(dt)
 		# a player clicking ~4 times a second while active
-		manual_acc += dt * 4.0
-		while manual_acc >= 1.0:
-			manual_acc -= 1.0
-			g.roll(true)
+		g.try_manual_roll()
 		if g.cards.state == "dealt" and g.cards.timer < 10.0:
 			g.auto_hold()
 			g.draw_hand()

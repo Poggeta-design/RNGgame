@@ -24,6 +24,8 @@ var current := ""
 var cur_labels := {}
 var cur_boxes := {}
 var buff_row: HBoxContainer
+var stat_luck: Label
+var stat_speed: Label
 var shake := 0.0
 var flash := 0.0
 var refresh_acc := 0.0
@@ -125,6 +127,26 @@ func _build_top_bar() -> Control:
 	h.add_child(UI.spacer())
 	buff_row = UI.hbox(8)
 	h.add_child(buff_row)
+	# live run stats on the right edge of the bar
+	var sep2 := VSeparator.new()
+	sep2.add_theme_stylebox_override("separator", UI.box(Color(UI.MAGENTA, 0.3), Color.TRANSPARENT, 0, 0, 0.0, 0.0))
+	h.add_child(sep2)
+	for pair in [["LUCK", UI.GREEN], ["ROLL SPEED", UI.CYAN]]:
+		var sv := UI.vbox(-4)
+		sv.alignment = BoxContainer.ALIGNMENT_CENTER
+		var val := UI.label("", 18, Color.WHITE, "title", 700)
+		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		UI.set_glow(val, pair[1], 0.3)
+		sv.add_child(val)
+		var cap := UI.label(pair[0], 11, pair[1], "title", 600)
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		sv.add_child(cap)
+		sv.custom_minimum_size = Vector2(96, 0)
+		h.add_child(sv)
+		if pair[0] == "LUCK":
+			stat_luck = val
+		else:
+			stat_speed = val
 	return bar
 
 
@@ -206,12 +228,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func manual_roll() -> void:
-	Game.roll(true)
+	Game.try_manual_roll()
 
 
 func refresh() -> void:
 	for c in cur_labels:
 		cur_labels[c].text = N.fmt(Game.cur[c])
+	stat_luck.text = "x" + Data._num(Game.luck_now()) if Game.luck_now() < 1000.0 else N.fmt_mult(N.log10(Game.luck_now()))
+	var manual_rate := 1.0 / Game.roll_cooldown()
+	var auto := Game.auto_rps() if Game.settings.auto_on else 0.0
+	stat_speed.text = "%s/s" % Data._num(snappedf(manual_rate + auto, 0.01))
 	cur_boxes["shards"].visible = not N.is_zero(Game.life.coins) and (Game.life.best_tier >= 2)
 	cur_boxes["fortune"].visible = Game.tree_unlocked("fortune")
 	cur_boxes["fate"].visible = Game.tree_unlocked("fate")
@@ -301,18 +327,19 @@ func _on_rolled(r: Dictionary) -> void:
 	if on_roll and tier >= 3 and notable and (r.manual or now - last_burst > 0.3 or tier >= Game.life.best_tier):
 		last_burst = now
 		fx.burst(center, col, 16 + tier * 10, 300.0 + tier * 45.0)
-	if tier >= 5:
+	var record: bool = tier >= Game.life.best_tier
+	if tier >= 5 and (on_roll or record):
 		shake = maxf(shake, 4.0 + tier * 1.5) if Game.settings.shake else 0.0
 		flash = maxf(flash, 0.15 + tier * 0.05)
 		bg_mat.set_shader_parameter("flash_color", col)
 	# big callouts: rate-limited unless the new one is bigger than the last
 	var power: int = tier * 3 + r.count
 	var can_call: bool = now - last_callout > 1.4 or power > last_callout_power + 3
-	if tier >= maxi(6, Game.life.best_tier - 2) and can_call:
+	if tier >= maxi(6, Game.life.best_tier - 2) and can_call and (on_roll or record):
 		last_callout = now
 		last_callout_power = power
 		fx.callout(Data.TIERS[tier].name.to_upper(), "+" + N.fmt(r.coins) + " Coins", col, 70)
-	elif r.count >= maxi(4, Game.life.best_combo - 4) and r.combo != "" and can_call:
+	elif on_roll and r.count >= maxi(4, Game.life.best_combo - 4) and r.combo != "" and can_call:
 		last_callout = now
 		last_callout_power = power
 		var sub := "%s combo bonus" % N.fmt_mult(r.combo_mult)

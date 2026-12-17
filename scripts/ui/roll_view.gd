@@ -26,6 +26,7 @@ var run_label: Label
 var run_bar: ProgressBar
 var run_hint: Label
 var visual_acc := 0.0
+var best_vals := {}
 var pending_visual: Dictionary = {}
 
 
@@ -97,6 +98,25 @@ func setup(m) -> void:
 	cards_box.add_child(cards_bar)
 	sv.add_child(cards_box)
 	sv.add_child(UI.spacer())
+	# this run's highlights: something to chase inside a run
+	var bp := UI.vbox(4)
+	var sepl := HSeparator.new()
+	sepl.add_theme_stylebox_override("separator", UI.box(Color(UI.GOLD, 0.18), Color.TRANSPARENT, 0, 0, 0.0, 0.0))
+	bp.add_child(sepl)
+	bp.add_child(UI.title("RUN HIGHLIGHTS", 14, UI.GOLD))
+	for pair in [["tier", "Best roll"], ["hit", "Biggest hit"], ["combo", "Best combo"], ["rolls", "Rolls"]]:
+		var row := UI.hbox(6)
+		var k := UI.label(pair[1], 14, UI.DIM)
+		k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(k)
+		var v := UI.label("-", 14, Color.WHITE, "body", 700)
+		row.add_child(v)
+		bp.add_child(row)
+		best_vals[pair[0]] = v
+	sv.add_child(bp)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 10)
+	sv.add_child(gap)
 	var rh := UI.hbox()
 	rh.add_child(UI.title("THIS RUN", 14, UI.PURPLE))
 	rh.add_child(UI.spacer())
@@ -321,6 +341,12 @@ func refresh() -> void:
 	auto_btn.text = ("AUTO: ON  %.1f/s" % rps) if Game.settings.auto_on else "AUTO: OFF"
 	for id in mod_chips:
 		mod_chips[id].chance.text = "always" if Data.MODS[id].kind == "charge" else UI.pct(Game.mod_chance(id))
+	var bt: int = Game.run.best_tier
+	best_vals.tier.text = Data.TIERS[bt].name if Game.run.rolls > 0 else "-"
+	best_vals.tier.add_theme_color_override("font_color", Data.tier_color(bt, Time.get_ticks_msec() / 1000.0))
+	best_vals.hit.text = "+" + N.fmt(Game.run.best_roll) if not N.is_zero(Game.run.best_roll) else "-"
+	best_vals.combo.text = "%d modifiers" % Game.run.best_combo if Game.run.best_combo > 0 else "-"
+	best_vals.rolls.text = N.fmt(N.log10(maxf(1.0, Game.run.rolls))) if Game.run.rolls >= 1000 else str(Game.run.rolls)
 	var req: float = Game.LAYERS[0].req
 	run_label.text = "%s Coins  ·  %s" % [N.fmt(Game.run.coins), N.fmt_time(Game.run.time)]
 	run_bar.max_value = 1.0
