@@ -5,18 +5,18 @@ extends RefCounted
 
 # ---------------------------------------------------------------- rarities
 const TIERS := [
-	{"name": "Common", "color": Color("9aa6c4")},
-	{"name": "Uncommon", "color": Color("3dff8a")},
-	{"name": "Rare", "color": Color("2fa8ff")},
-	{"name": "Epic", "color": Color("b74dff")},
-	{"name": "Legendary", "color": Color("ffb02e")},
-	{"name": "Mythic", "color": Color("ff3d6e")},
-	{"name": "Divine", "color": Color("fff27a")},
-	{"name": "Celestial", "color": Color("6ff7ff")},
-	{"name": "Ethereal", "color": Color("ff8cf7")},
-	{"name": "Cosmic", "color": Color("8a7dff")},
-	{"name": "Primordial", "color": Color("ff6a1f")},
-	{"name": "Infinite", "color": Color("ffffff")},
+	{"name": "Common", "color": Color("a3a8b3")},
+	{"name": "Uncommon", "color": Color("6fbf8a")},
+	{"name": "Rare", "color": Color("5f9fd9")},
+	{"name": "Epic", "color": Color("a283d9")},
+	{"name": "Legendary", "color": Color("d9a05a")},
+	{"name": "Mythic", "color": Color("d7676f")},
+	{"name": "Divine", "color": Color("e3d38a")},
+	{"name": "Celestial", "color": Color("7cc9cf")},
+	{"name": "Ethereal", "color": Color("d98fc9")},
+	{"name": "Cosmic", "color": Color("8f89e0")},
+	{"name": "Primordial", "color": Color("e07d4f")},
+	{"name": "Infinite", "color": Color("e4e6eb")},
 ]
 ## Odds: log10 weight of tier i = i * log10(luck) - (TIER_A * i + TIER_B * i^2).
 ## Each tier is much harder than the last, so luck has to grow by orders of
@@ -29,18 +29,18 @@ const TIER_VALUE_STEP := 0.47712125471966244
 
 static func tier_color(i: int, t: float = 0.0) -> Color:
 	if i >= TIERS.size() - 1:
-		return Color.from_hsv(fmod(t * 0.35, 1.0), 0.55, 1.0)
+		return Color.from_hsv(fmod(t * 0.2, 1.0), 0.3, 0.95)
 	return TIERS[clampi(i, 0, TIERS.size() - 1)].color
 
 
 # --------------------------------------------------------------- modifiers
 const TAGS := {
-	"Nature": Color("4dff7a"),
-	"Gold": Color("ffd23f"),
-	"Fire": Color("ff5a2e"),
-	"Chaos": Color("ff3df2"),
-	"Arcane": Color("3fd8ff"),
-	"Cosmic": Color("9c7bff"),
+	"Nature": Color("6fbf8a"),
+	"Gold": Color("d9b35f"),
+	"Fire": Color("d9805f"),
+	"Chaos": Color("c983c4"),
+	"Arcane": Color("6cb6d9"),
+	"Cosmic": Color("998ae0"),
 }
 
 ## kind: mult (coin multiplier), bump (tier up), reroll, luckroll, echo, chain,
@@ -89,7 +89,7 @@ const HAND_NAMES := ["High Card", "Pair", "Two Pair", "Three of a Kind", "Straig
 	"Full House", "Four of a Kind", "Straight Flush", "Royal Flush"]
 const HAND_MULTS := [1.5, 2.0, 3.0, 5.0, 10.0, 15.0, 25.0, 60.0, 250.0, 2000.0]
 const SUITS := ["♠", "♥", "♦", "♣"]
-const SUIT_COLORS := [Color("6ff7ff"), Color("ff3d6e"), Color("ffb02e"), Color("4dff7a")]
+const SUIT_COLORS := [Color("7cc9cf"), Color("d7676f"), Color("d9a05a"), Color("6fbf8a")]
 const RANKS := {11: "J", 12: "Q", 13: "K", 14: "A"}
 
 
@@ -99,13 +99,13 @@ static func rank_str(r: int) -> String:
 
 # ------------------------------------------------------------------- slots
 const SLOT_SYMBOLS := [
-	{"id": "cherry", "glyph": "🍒", "text": "CHERRY", "w": 30.0, "color": Color("ff3d6e")},
-	{"id": "clover", "glyph": "☘", "text": "CLOVER", "w": 22.0, "color": Color("4dff7a")},
-	{"id": "bell", "glyph": "♪", "text": "BELL", "w": 18.0, "color": Color("ffd23f")},
-	{"id": "bar", "glyph": "BAR", "text": "BAR", "w": 14.0, "color": Color("9aa6c4")},
-	{"id": "star", "glyph": "★", "text": "STAR", "w": 8.0, "color": Color("6ff7ff")},
-	{"id": "diamond", "glyph": "◆", "text": "DIAMOND", "w": 5.0, "color": Color("3fd8ff")},
-	{"id": "seven", "glyph": "7", "text": "SEVEN", "w": 3.0, "color": Color("ff6a1f")},
+	{"id": "cherry", "glyph": "🍒", "text": "CHERRY", "w": 30.0, "color": Color("d7676f")},
+	{"id": "clover", "glyph": "☘", "text": "CLOVER", "w": 22.0, "color": Color("6fbf8a")},
+	{"id": "bell", "glyph": "♪", "text": "BELL", "w": 18.0, "color": Color("d9b35f")},
+	{"id": "bar", "glyph": "BAR", "text": "BAR", "w": 14.0, "color": Color("a3a8b3")},
+	{"id": "star", "glyph": "★", "text": "STAR", "w": 8.0, "color": Color("7cc9cf")},
+	{"id": "diamond", "glyph": "◆", "text": "DIAMOND", "w": 5.0, "color": Color("6cb6d9")},
+	{"id": "seven", "glyph": "7", "text": "SEVEN", "w": 3.0, "color": Color("e07d4f")},
 ]
 ## What three of a kind gives. type: coin / luck / chance / combo / super / shards
 const SLOT_PAYOUTS := {
@@ -121,13 +121,13 @@ const SLOT_PAYOUTS := {
 
 # ------------------------------------------------------------------- wheel
 const WHEEL_TYPES := {
-	"coins": {"name": "Coins", "color": Color("ffd23f"), "desc": "x2 Coins per stack"},
-	"luck": {"name": "Luck", "color": Color("4dff7a"), "desc": "x1.05 Luck per stack"},
-	"chance": {"name": "Trigger", "color": Color("ff3df2"), "desc": "x1.05 trigger chance per stack"},
-	"combo": {"name": "Combo", "color": Color("ff5a2e"), "desc": "x1.5 combo bonus per stack"},
-	"shards": {"name": "Shards", "color": Color("3fd8ff"), "desc": "x2 Shards per stack"},
-	"fortune": {"name": "Fortune", "color": Color("b74dff"), "desc": "x1.25 Fortune gain per stack"},
-	"respin": {"name": "Respin", "color": Color("ffffff"), "desc": "Spin again twice"},
+	"coins": {"name": "Coins", "color": Color("d9b35f"), "desc": "x2 Coins per stack"},
+	"luck": {"name": "Luck", "color": Color("6fbf8a"), "desc": "x1.05 Luck per stack"},
+	"chance": {"name": "Trigger", "color": Color("c983c4"), "desc": "x1.05 trigger chance per stack"},
+	"combo": {"name": "Combo", "color": Color("d9805f"), "desc": "x1.5 combo bonus per stack"},
+	"shards": {"name": "Shards", "color": Color("6cb6d9"), "desc": "x2 Shards per stack"},
+	"fortune": {"name": "Fortune", "color": Color("a28ad9"), "desc": "x1.25 Fortune gain per stack"},
+	"respin": {"name": "Respin", "color": Color("e4e6eb"), "desc": "Spin again twice"},
 }
 const WHEEL_ORDER := ["coins", "luck", "chance", "combo", "shards", "fortune", "respin"]
 
@@ -201,10 +201,10 @@ static func _num(v: float) -> String:
 # ------------------------------------------------------------------- trees
 ## cur: currency the tree spends. layer: which reset wipes it (0 = Cash Out).
 const TREES := {
-	"main": {"name": "Upgrade Tree", "cur": "coins", "color": Color("ff3df2"), "spacing": 150.0},
-	"fortune": {"name": "Fortune Tree", "cur": "fortune", "color": Color("b74dff"), "spacing": 150.0},
-	"fate": {"name": "Fate Tree", "cur": "fate", "color": Color("3fd8ff"), "spacing": 150.0},
-	"destiny": {"name": "Destiny Tree", "cur": "destiny", "color": Color("ffb02e"), "spacing": 150.0},
+	"main": {"name": "Upgrade Tree", "cur": "coins", "color": Color("8f9bff"), "spacing": 150.0},
+	"fortune": {"name": "Fortune Tree", "cur": "fortune", "color": Color("a28ad9"), "spacing": 150.0},
+	"fate": {"name": "Fate Tree", "cur": "fate", "color": Color("72c2b0"), "spacing": 150.0},
+	"destiny": {"name": "Destiny Tree", "cur": "destiny", "color": Color("d99a62"), "spacing": 150.0},
 }
 const BRANCHES := {
 	"main": {"wealth": 0.0, "odds": 60.0, "mods": 120.0, "combo": 180.0, "speed": 240.0, "shard": 300.0},

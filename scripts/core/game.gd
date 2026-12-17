@@ -18,9 +18,9 @@ const MAX_VISIBLE_RPS := 20.0
 
 ## Prestige layers: requirement (log10 of the source amount) and divisor.
 const LAYERS := [
-	{"name": "Cash Out", "gain": "fortune", "src": "run_coins", "req": 10.0, "div": 5.0, "color": Color("b74dff")},
-	{"name": "Ascend", "gain": "fate", "src": "asc_fortune", "req": 1.5, "div": 2.0, "color": Color("3fd8ff")},
-	{"name": "Transcend", "gain": "destiny", "src": "trn_fate", "req": 1.0, "div": 2.0, "color": Color("ffb02e")},
+	{"name": "Cash Out", "gain": "fortune", "src": "run_coins", "req": 10.0, "div": 5.0, "color": Color("a28ad9")},
+	{"name": "Ascend", "gain": "fate", "src": "asc_fortune", "req": 1.5, "div": 2.0, "color": Color("6cb6d9")},
+	{"name": "Transcend", "gain": "destiny", "src": "trn_fate", "req": 1.0, "div": 2.0, "color": Color("d9a05a")},
 ]
 
 var rng := RandomNumberGenerator.new()
@@ -701,7 +701,7 @@ func resolve_hand() -> void:
 	var rank := eval_hand(cards.hand)
 	var mult: float = Data.HAND_MULTS[rank] * N.val(stat("hand_mult"))
 	var dur := stat("hand_dur")
-	add_buff("cards", Data.HAND_NAMES[rank], "coin", mult, dur, Color("ff3d6e"))
+	add_buff("cards", Data.HAND_NAMES[rank], "coin", mult, dur, Color("d7676f"))
 	cards.state = "idle"
 	cards.last = {"rank": rank, "mult": mult, "hand": cards.hand.duplicate()}
 	life.hands += 1
@@ -825,7 +825,7 @@ func spin_slots() -> void:
 	elif reels[0] == reels[1] or reels[1] == reels[2] or reels[0] == reels[2]:
 		result.match = 2
 		result.name = "Pair"
-		add_buff("slot_pair", "Slot Pair", "coin", 1.0 + 1.0 * sm, 15.0, Color("ffd23f"))
+		add_buff("slot_pair", "Slot Pair", "coin", 1.0 + 1.0 * sm, 15.0, Color("d9b35f"))
 	slots.last = result
 	slot_spun.emit(result)
 

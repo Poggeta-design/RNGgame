@@ -148,7 +148,7 @@ func _draw_wheel() -> void:
 	var seg := TAU / n
 	var f := UI.font("title", 800)
 	for i in 10:
-		wheel_ctl.draw_circle(c, r * (1.04 + i * 0.03), Color(UI.ORANGE, 0.03))
+		wheel_ctl.draw_circle(c, r * (1.04 + i * 0.03), Color(UI.ORANGE, 0.0))
 	for i in n:
 		var type: String = Game.wheel.segments[i]
 		var w: Dictionary = Data.WHEEL_TYPES[type]
@@ -166,7 +166,7 @@ func _draw_wheel() -> void:
 		if spin_t >= 1.0 and Game.wheel.last == i:
 			fill = fill.lightened(0.15 + 0.1 * sin(t * 6.0))
 		wheel_ctl.draw_colored_polygon(pts, fill)
-		wheel_ctl.draw_line(c, c + Vector2.from_angle(a0) * r, Color(UI.ORANGE, 0.8), 2.0, true)
+		wheel_ctl.draw_line(c, c + Vector2.from_angle(a0) * r, Color(0.07, 0.08, 0.1, 1.0), 2.0, true)
 		# label
 		var mid := a0 + seg / 2.0
 		var lp := c + Vector2.from_angle(mid) * r * 0.64
@@ -180,12 +180,12 @@ func _draw_wheel() -> void:
 		wheel_ctl.draw_set_transform(lp, rot, Vector2.ONE)
 		wheel_ctl.draw_string(f, Vector2(-sz.x / 2.0, fs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col.lightened(0.3))
 		wheel_ctl.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	wheel_ctl.draw_arc(c, r, 0, TAU, 96, UI.ORANGE, 4.0, true)
+	wheel_ctl.draw_arc(c, r, 0, TAU, 96, Color(UI.ORANGE, 0.6), 2.0, true)
 	for i in n * 2:
 		var a := angle + i * seg / 2.0
 		wheel_ctl.draw_circle(c + Vector2.from_angle(a) * (r - 8), 3.5, Color(1, 0.9, 0.6, 0.6 + 0.4 * sin(t * 4.0 + i)))
 	# hub
-	wheel_ctl.draw_circle(c, r * 0.17, Color(0.07, 0.02, 0.12, 1.0))
+	wheel_ctl.draw_circle(c, r * 0.17, Color(0.09, 0.1, 0.12, 1.0))
 	wheel_ctl.draw_arc(c, r * 0.17, 0, TAU, 48, UI.ORANGE, 3.0, true)
 	var hub := "✺"
 	var hf := UI.font("body", 700)

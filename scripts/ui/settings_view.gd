@@ -79,7 +79,7 @@ func setup(m) -> void:
 		main.show_modal("HARD RESET?", "This deletes your save completely. There is no undo.", UI.RED,
 			[["Delete everything", func(): Game.hard_reset()], ["Cancel", Callable(), UI.FAINT]]))
 	v.add_child(reset)
-	var credit := UI.label("Luckforge  ·  made with Godot  ·  fonts: Orbitron, Exo 2 (OFL), DejaVu", 12, UI.FAINT)
+	var credit := UI.label("Luckforge  ·  made with Godot  ·  fonts: Exo 2 (OFL), DejaVu", 12, UI.FAINT)
 	v.add_child(credit)
 
 

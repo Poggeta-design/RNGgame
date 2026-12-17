@@ -77,7 +77,7 @@ func setup(m) -> void:
 	v.add_child(info_label)
 	# tooltip
 	tooltip = PanelContainer.new()
-	tooltip.add_theme_stylebox_override("panel", UI.box(Color(0.05, 0.015, 0.1, 0.96), UI.CYAN, 10, 1, 10.0, 12.0))
+	tooltip.add_theme_stylebox_override("panel", UI.box(Color("1b1e25"), Color(1, 1, 1, 0.1), 6, 1, 0.0, 12.0))
 	tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tooltip.visible = false
 	tooltip.z_index = 10
@@ -177,11 +177,11 @@ func _node_color(nd: Dictionary) -> Color:
 		"combo": return UI.ORANGE
 		"speed", "auto": return UI.CYAN
 		"cards": return UI.RED
-		"slots": return Color("ff6a1f")
+		"slots": return Color("e07d4f")
 		"wheel": return UI.ORANGE
 		"power": return UI.PURPLE
-		"gain": return Color("3fffd2")
-		"unlock": return Color("9c7bff")
+		"gain": return Color("72c2b0")
+		"unlock": return Color("998ae0")
 	return tr.color
 
 
@@ -391,12 +391,12 @@ func _draw_tree() -> void:
 			r *= 1.08
 		match st:
 			"locked", "secret":
-				canvas.draw_circle(p, r, Color(0.05, 0.02, 0.1, 0.9))
+				canvas.draw_circle(p, r, Color(0.09, 0.1, 0.12, 0.95))
 				canvas.draw_arc(p, r, 0, TAU, 40, Color(UI.FAINT, 0.6), 1.5, true)
 				_center_text(fb, p, "?", int(r * 0.9), Color(UI.FAINT, 0.8))
 				continue
 		var glow_a := 0.0
-		var fill := Color(0.05, 0.02, 0.1, 0.95)
+		var fill := Color(0.09, 0.1, 0.12, 0.97)
 		var ring := Color(col, 0.45)
 		var text_col := Color(col, 0.6)
 		match st:
@@ -404,12 +404,12 @@ func _draw_tree() -> void:
 				fill = Color(col.r * 0.45, col.g * 0.45, col.b * 0.45, 1.0)
 				ring = col.lightened(0.3)
 				text_col = Color.WHITE
-				glow_a = 0.25
+				glow_a = 0.0
 			"owned", "owned_afford":
 				fill = Color(col.r * 0.25, col.g * 0.25, col.b * 0.25, 1.0)
 				ring = col
 				text_col = col.lightened(0.4)
-				glow_a = 0.15
+				glow_a = 0.0
 			"afford":
 				ring = col
 				text_col = col
@@ -417,14 +417,13 @@ func _draw_tree() -> void:
 				ring = Color(col, 0.35)
 				text_col = Color(col, 0.45)
 		if st == "afford" or st == "owned_afford":
-			glow_a = 0.25 + 0.2 * sin(t * 5.0 + nd.pos.x)
+			glow_a = 0.18
 		if glow_a > 0.0:
-			for i in 5:
-				canvas.draw_circle(p, r * (1.15 + i * 0.12), Color(col, glow_a * (0.25 - i * 0.045)))
+			canvas.draw_arc(p, r + 4.0 * zoom, 0, TAU, 48, Color(col, glow_a * 2.0), 1.5, true)
 		if nd.kind == "keystone":
 			var pts := PackedVector2Array()
 			for i in 6:
-				pts.append(p + Vector2.from_angle(TAU * i / 6.0 + t * 0.2) * r)
+				pts.append(p + Vector2.from_angle(TAU * i / 6.0 + PI / 6.0) * r)
 			canvas.draw_colored_polygon(pts, fill)
 			pts.append(pts[0])
 			canvas.draw_polyline(pts, ring, 2.5, true)
@@ -432,7 +431,7 @@ func _draw_tree() -> void:
 			canvas.draw_circle(p, r, fill)
 			canvas.draw_arc(p, r, 0, TAU, 48, ring, 2.5 if nd.kind == "notable" else 2.0, true)
 			if nd.kind == "notable":
-				canvas.draw_arc(p, r + 5 * zoom, t, t + PI * 1.2, 24, Color(ring, 0.6), 1.5, true)
+				canvas.draw_arc(p, r + 5 * zoom, 0, TAU, 48, Color(ring, 0.35), 1.0, true)
 		# level progress arc
 		var max_lv: int = nd.max
 		if max_lv > 1 and lv > 0:
@@ -443,7 +442,7 @@ func _draw_tree() -> void:
 			var fs := int(11 * clampf(zoom, 0.8, 1.4))
 			var w := fb.get_string_size(lt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			var pill := Rect2(p + Vector2(-w / 2.0 - 5, r + 3), Vector2(w + 10, fs + 4))
-			canvas.draw_style_box(UI.box(Color(0.03, 0.01, 0.07, 0.85), Color(text_col, 0.25), 6, 1, 0.0, 0.0), pill)
+			canvas.draw_style_box(UI.box(Color(0.07, 0.08, 0.1, 0.9), Color.TRANSPARENT, 4, 0, 0.0, 0.0), pill)
 			canvas.draw_string(fb, p + Vector2(-w / 2.0, r + fs + 2), lt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(text_col, 0.95))
 	if zoom >= 0.5:
 		_draw_labels(labels)
@@ -455,7 +454,7 @@ func _draw_labels(labels: Array) -> void:
 	for l in labels:
 		var w := f.get_string_size(l[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var r := Rect2(l[0] - Vector2(w / 2.0 + 7, fs * 0.5 + 5), Vector2(w + 14, fs + 10))
-		canvas.draw_style_box(UI.box(Color(0.05, 0.02, 0.1, 0.85), Color(UI.DIM, 0.3), 6, 1, 0.0, 0.0), r)
+		canvas.draw_style_box(UI.box(Color(0.07, 0.08, 0.1, 0.9), Color.TRANSPARENT, 4, 0, 0.0, 0.0), r)
 		canvas.draw_string(f, l[0] + Vector2(-w / 2.0, fs * 0.38), l[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(UI.DIM, 0.9))
 
 

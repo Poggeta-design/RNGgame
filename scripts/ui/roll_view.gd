@@ -101,7 +101,7 @@ func setup(m) -> void:
 	# this run's highlights: something to chase inside a run
 	var bp := UI.vbox(4)
 	var sepl := HSeparator.new()
-	sepl.add_theme_stylebox_override("separator", UI.box(Color(UI.GOLD, 0.18), Color.TRANSPARENT, 0, 0, 0.0, 0.0))
+	sepl.add_theme_stylebox_override("separator", UI.box(UI.LINE, Color.TRANSPARENT, 0, 0, 0.0, 0.0))
 	bp.add_child(sepl)
 	bp.add_child(UI.title("RUN HIGHLIGHTS", 14, UI.GOLD))
 	for pair in [["tier", "Best roll"], ["hit", "Biggest hit"], ["combo", "Best combo"], ["rolls", "Rolls"]]:
@@ -212,7 +212,7 @@ func _rebuild_mods() -> void:
 		var col: Color = Data.TAGS[m.tag]
 		var chip := PanelContainer.new()
 		chip.custom_minimum_size = Vector2(118, 0)
-		chip.add_theme_stylebox_override("panel", UI.box(Color(col, 0.07), Color(col, 0.35), 8, 1, 0.0, 6.0))
+		chip.add_theme_stylebox_override("panel", UI.box(Color(1, 1, 1, 0.03), Color.TRANSPARENT, 4, 0, 0.0, 6.0))
 		var v := UI.vbox(0)
 		var n := UI.label(m.name, 13, col, "body", 700)
 		n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -274,14 +274,14 @@ func _show_result(r: Dictionary) -> void:
 		if mod_chips.has(id):
 			var chip: PanelContainer = mod_chips[id].chip
 			var c: Color = mod_chips[id].col
-			chip.add_theme_stylebox_override("panel", UI.box(Color(c, 0.22), c, 8, 2, 12.0, 6.0))
+			chip.add_theme_stylebox_override("panel", UI.box(Color(c, 0.18), Color.TRANSPARENT, 4, 0, 0.0, 6.0))
 			chip.pivot_offset = chip.size / 2.0
 			chip.scale = Vector2(1.12, 1.12)
 			var tw := chip.create_tween()
 			tw.tween_property(chip, "scale", Vector2.ONE, 0.2)
 			tw.tween_interval(0.25)
 			tw.tween_callback(func():
-				chip.add_theme_stylebox_override("panel", UI.box(Color(c, 0.07), Color(c, 0.35), 8, 1, 0.0, 6.0)))
+				chip.add_theme_stylebox_override("panel", UI.box(Color(1, 1, 1, 0.03), Color.TRANSPARENT, 4, 0, 0.0, 6.0)))
 
 
 func _add_log(r: Dictionary, _shown: bool) -> void:

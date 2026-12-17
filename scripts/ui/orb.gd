@@ -1,8 +1,8 @@
 extends Control
 ## The glowing roll orb in the middle of the Roll screen.
 
-var color := Color("9aa6c4")
-var target_color := Color("9aa6c4")
+var color := Color("a3a8b3")
+var target_color := Color("a3a8b3")
 var tier := 0
 var pulse := 0.0
 var spin := 0.0
@@ -47,59 +47,28 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var c := size / 2.0
-	var r := minf(size.x, size.y) * 0.3
-	var scale := 1.0 + pulse * 0.12 + (0.03 if hover else 0.0) + sin(t * 2.0) * 0.01
-	r *= scale
-	# rays for high tiers
-	if rays > 0.02:
-		var n := 12
-		for i in n:
-			var a := spin * 0.3 + TAU * i / n
-			var w := 0.07
-			var len := r * (1.9 + rays * 0.9 + 0.15 * sin(t * 3.0 + i))
-			var pts := PackedVector2Array([c + Vector2.from_angle(a - w) * r * 0.9,
-				c + Vector2.from_angle(a) * len, c + Vector2.from_angle(a + w) * r * 0.9])
-			draw_colored_polygon(pts, Color(color, 0.08 * rays))
-	# outer glow
-	for i in 14:
-		var k := 1.0 - i / 14.0
-		draw_circle(c, r * (1.0 + k * 0.9), Color(color, 0.018 + pulse * 0.012))
-	# core gradient
-	for i in 18:
-		var k := i / 18.0
-		var col := color.lerp(Color.WHITE, k * k * k * 0.7)
-		col.a = 0.14 + k * 0.45
-		draw_circle(c, r * (1.0 - k * 0.92), col)
-	# rotating rings
-	var ring_col := Color(color.lightened(0.3), 0.85)
-	var segs := 6
-	for i in segs:
-		var a0 := spin + TAU * i / segs
-		draw_arc(c, r * 1.22, a0, a0 + TAU / segs * 0.6, 24, ring_col, 3.0, true)
-	for i in 3:
-		var a0 := -spin * 1.6 + TAU * i / 3.0
-		draw_arc(c, r * 1.4, a0, a0 + 1.4, 32, Color(color, 0.55), 2.0, true)
-	# charge arc (battery)
-	if charge_frac > 0.0:
-		draw_arc(c, r * 1.56, -PI / 2.0, -PI / 2.0 + TAU * charge_frac, 64, Color(UI.CYAN, 0.8), 4.0, true)
-	# manual-roll cooldown: a track that refills clockwise, then a quick flash when ready
-	var cr := r * 1.06
-	draw_arc(c, cr, 0.0, TAU, 96, Color(0.0, 0.0, 0.0, 0.35), 6.0, true)
+	var r := minf(size.x, size.y) * 0.34
+	r *= 1.0 + pulse * 0.04 + (0.015 if hover else 0.0)
+	var flat := Color("1a1d24")
+	# soft colour wash behind the disc, only noticeable on good rolls
+	draw_circle(c, r * 1.18, Color(color, 0.05 + 0.08 * pulse))
+	draw_circle(c, r, flat)
+	draw_circle(c, r * 0.985, Color(color, 0.06 + 0.1 * pulse))
+	# outer ring in the tier colour
+	draw_arc(c, r, 0.0, TAU, 128, Color(color, 0.85), 2.0, true)
+	# cooldown track and fill
+	var cr := r + 12.0
+	draw_arc(c, cr, 0.0, TAU, 128, Color(1, 1, 1, 0.06), 3.0, true)
 	if cd > 0.0:
-		var fill := 1.0 - cd
-		draw_arc(c, cr, -PI / 2.0, -PI / 2.0 + TAU * fill, 96, Color(color.lightened(0.4), 0.9), 4.0, true)
+		draw_arc(c, cr, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - cd), 128, Color(UI.MAGENTA, 0.9), 3.0, true)
 	else:
-		draw_arc(c, cr, 0.0, TAU, 96, Color(color.lightened(0.5), 0.35 + 0.65 * ready_flash), 2.0 + 4.0 * ready_flash, true)
-	# orbiting sparks
-	for i in 8:
-		var a := t * (0.6 + i * 0.07) + i * 0.8
-		var rr := r * (1.25 + 0.25 * sin(t + i))
-		draw_circle(c + Vector2.from_angle(a) * rr, 2.5 + pulse * 2.0, Color(color.lightened(0.5), 0.9))
+		draw_arc(c, cr, 0.0, TAU, 128, Color(UI.MAGENTA, 0.35 + 0.5 * ready_flash), 3.0, true)
+	# battery charge as a thin inner arc
+	if charge_frac > 0.0:
+		draw_arc(c, r - 10.0, -PI / 2.0, -PI / 2.0 + TAU * charge_frac, 96, Color(UI.CYAN, 0.7), 2.0, true)
 	# label
-	var f := UI.font("title", 800)
-	var txt := "ROLL"
-	var fs := int(r * 0.32)
+	var f := UI.font("body", 600)
+	var txt := "Roll"
+	var fs := int(r * 0.26)
 	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var pos := c + Vector2(-w / 2.0, fs * 0.35)
-	draw_string_outline(f, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(1, 1, 1, 0.35 - 0.2 * cd))
-	draw_string(f, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.05, 0.0, 0.1, 0.8 - 0.4 * cd))
+	draw_string(f, c + Vector2(-w / 2.0, fs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(UI.TEXT, 0.9 - 0.45 * cd))

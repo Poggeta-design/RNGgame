@@ -100,26 +100,30 @@ func _ready() -> void:
 
 
 func _build_top_bar() -> Control:
-	var bar := UI.panel(UI.MAGENTA, 0.35, 10.0)
-	bar.custom_minimum_size = Vector2(0, 62)
+	var bar := PanelContainer.new()
+	var bs := UI.box(Color(0, 0, 0, 0), Color.TRANSPARENT, 0, 0, 0.0, 6.0)
+	bs.border_color = UI.LINE
+	bs.border_width_bottom = 1
+	bs.content_margin_bottom = 12
+	bar.add_theme_stylebox_override("panel", bs)
+	bar.custom_minimum_size = Vector2(0, 58)
 	var h := UI.hbox(18)
 	bar.add_child(h)
-	var logo := UI.title("LUCKFORGE", 30, UI.MAGENTA)
-	logo.add_theme_constant_override("outline_size", 3)
-	logo.add_theme_color_override("font_outline_color", Color("ffb3fb"))
+	var logo := UI.label("Luckforge", 26, UI.TEXT, "title", 700)
+	logo.custom_minimum_size = Vector2(150, 0)
 	h.add_child(logo)
 	var sep := VSeparator.new()
-	sep.add_theme_stylebox_override("separator", UI.box(Color(UI.MAGENTA, 0.3), Color.TRANSPARENT, 0, 0, 0.0, 0.0))
+	sep.add_theme_stylebox_override("separator", UI.box(UI.LINE, Color.TRANSPARENT, 0, 0, 0.0, 0.0))
 	h.add_child(sep)
 	for c in ["coins", "shards", "fortune", "fate", "destiny"]:
 		var b := UI.hbox(6)
-		var g := UI.label(UI.CUR_GLYPH[c], 22, UI.CUR_COLORS[c], "body", 700, true)
+		var g := UI.label(UI.CUR_GLYPH[c], 16, UI.CUR_COLORS[c], "body", 700)
 		b.add_child(g)
 		var col := UI.vbox(-4)
-		var amt := UI.label("0", 22, Color.WHITE, "title", 700)
+		var amt := UI.label("0", 20, UI.TEXT, "body", 600)
 		UI.set_glow(amt, UI.CUR_COLORS[c], 0.35)
 		col.add_child(amt)
-		col.add_child(UI.label(UI.CUR_NAMES[c].to_upper(), 11, UI.CUR_COLORS[c], "title", 600))
+		col.add_child(UI.label(UI.CUR_NAMES[c], 12, UI.DIM, "body", 500))
 		b.add_child(col)
 		h.add_child(b)
 		cur_labels[c] = amt
@@ -129,47 +133,72 @@ func _build_top_bar() -> Control:
 	h.add_child(buff_row)
 	# live run stats on the right edge of the bar
 	var sep2 := VSeparator.new()
-	sep2.add_theme_stylebox_override("separator", UI.box(Color(UI.MAGENTA, 0.3), Color.TRANSPARENT, 0, 0, 0.0, 0.0))
+	sep2.add_theme_stylebox_override("separator", UI.box(UI.LINE, Color.TRANSPARENT, 0, 0, 0.0, 0.0))
 	h.add_child(sep2)
-	for pair in [["LUCK", UI.GREEN], ["ROLL SPEED", UI.CYAN]]:
+	for pair in [["Luck", UI.GREEN], ["Rolls / sec", UI.CYAN]]:
 		var sv := UI.vbox(-4)
 		sv.alignment = BoxContainer.ALIGNMENT_CENTER
-		var val := UI.label("", 18, Color.WHITE, "title", 700)
+		var val := UI.label("", 18, UI.TEXT, "body", 600)
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		UI.set_glow(val, pair[1], 0.3)
 		sv.add_child(val)
-		var cap := UI.label(pair[0], 11, pair[1], "title", 600)
+		var cap := UI.label(pair[0], 12, UI.DIM, "body", 500)
 		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		sv.add_child(cap)
 		sv.custom_minimum_size = Vector2(96, 0)
 		h.add_child(sv)
-		if pair[0] == "LUCK":
+		if pair[0] == "Luck":
 			stat_luck = val
 		else:
 			stat_speed = val
 	return bar
 
 
+func _style_nav(b: Button) -> void:
+	var n := UI.box(Color(0, 0, 0, 0), Color.TRANSPARENT, 4, 0, 0.0, 8.0)
+	n.content_margin_left = 14
+	var h := UI.box(Color(1, 1, 1, 0.04), Color.TRANSPARENT, 4, 0, 0.0, 8.0)
+	h.content_margin_left = 14
+	var on := UI.box(Color(1, 1, 1, 0.06), Color.TRANSPARENT, 0, 0, 0.0, 8.0)
+	on.border_color = UI.MAGENTA
+	on.border_width_left = 3
+	on.content_margin_left = 11
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", on)
+	b.add_theme_stylebox_override("hover_pressed", on)
+	b.add_theme_color_override("font_color", UI.DIM)
+	b.add_theme_color_override("font_pressed_color", UI.TEXT)
+	b.add_theme_color_override("font_hover_pressed_color", UI.TEXT)
+	b.add_theme_font_override("font", UI.font("body", 600))
+
+
 func _build_nav() -> Control:
-	var p := UI.panel(UI.MAGENTA, 0.25, 10.0)
-	p.custom_minimum_size = Vector2(150, 0)
-	var v := UI.vbox(8)
+	var p := PanelContainer.new()
+	var ps := UI.box(Color(0, 0, 0, 0), Color.TRANSPARENT, 0, 0, 0.0, 0.0)
+	ps.border_color = UI.LINE
+	ps.border_width_right = 1
+	ps.content_margin_right = 12
+	p.add_theme_stylebox_override("panel", ps)
+	p.custom_minimum_size = Vector2(160, 0)
+	var v := UI.vbox(2)
 	p.add_child(v)
 	var group := ButtonGroup.new()
 	for d in VIEWS:
-		var b := UI.button("%s  %s" % [d.glyph, d.name], UI.MAGENTA, 16)
+		var b := UI.button(d.name.capitalize(), UI.MAGENTA, 16)
+		_style_nav(b)
 		b.toggle_mode = true
 		b.button_group = group
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(0, 44)
+		b.custom_minimum_size = Vector2(0, 40)
 		b.pressed.connect(func():
 			Sfx.play("tick")
 			show_view(d.id))
 		var badge := Panel.new()
-		badge.add_theme_stylebox_override("panel", UI.box(UI.GOLD, Color.TRANSPARENT, 6, 0, 0.0, 0.0))
-		badge.custom_minimum_size = Vector2(10, 10)
-		badge.size = Vector2(10, 10)
-		badge.position = Vector2(118, 6)
+		badge.add_theme_stylebox_override("panel", UI.box(UI.GOLD, Color.TRANSPARENT, 4, 0, 0.0, 0.0))
+		badge.custom_minimum_size = Vector2(7, 7)
+		badge.size = Vector2(7, 7)
+		badge.position = Vector2(134, 17)
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.visible = false
 		b.add_child(badge)
@@ -177,7 +206,7 @@ func _build_nav() -> Control:
 		nav_buttons[d.id] = b
 		nav_badges[d.id] = badge
 	v.add_child(UI.spacer())
-	var hint := UI.label("SPACE = roll", 13, UI.FAINT)
+	var hint := UI.label("Space to roll", 13, UI.FAINT)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
 	return p
@@ -208,7 +237,7 @@ func _process(delta: float) -> void:
 	# shake & flash
 	if shake > 0.0:
 		shake = move_toward(shake, 0.0, delta * 30.0)
-		shell.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake
+		shell.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake * 0.4
 	else:
 		shell.position = Vector2.ZERO
 	flash = move_toward(flash, 0.0, delta * 2.5)
@@ -276,7 +305,7 @@ func _refresh_buffs() -> void:
 	for i in n:
 		var b: Dictionary = Game.buffs[i]
 		var chip: PanelContainer = buff_row.get_child(i)
-		chip.add_theme_stylebox_override("panel", UI.box(Color(b.color, 0.16), b.color, 8, 1, 6.0, 6.0))
+		chip.add_theme_stylebox_override("panel", UI.box(Color(b.color, 0.12), Color.TRANSPARENT, 4, 0, 0.0, 6.0))
 		var l: Label = chip.get_child(0)
 		var left: float = b.until - Game.time
 		var what := ""
@@ -428,14 +457,14 @@ func toast(text: String, color: Color) -> void:
 func show_modal(title_text: String, body: String, color: Color, buttons: Array) -> void:
 	close_modal()
 	modal = ColorRect.new()
-	modal.color = Color(0.02, 0.0, 0.05, 0.75)
+	modal.color = Color(0.03, 0.035, 0.045, 0.8)
 	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(modal)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	modal.add_child(center)
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UI.box(Color(0.07, 0.02, 0.14, 0.97), color, 16, 2, 24.0, 28.0))
+	p.add_theme_stylebox_override("panel", UI.box(Color("181b22"), Color(1, 1, 1, 0.08), 8, 1, 0.0, 28.0))
 	p.custom_minimum_size = Vector2(560, 0)
 	center.add_child(p)
 	var v := UI.vbox(16)

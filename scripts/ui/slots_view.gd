@@ -50,7 +50,7 @@ class Reel extends Control:
 		var sym: Dictionary = Data.SLOT_SYMBOLS[shown]
 		var col: Color = sym.color
 		var border := col if win else Color(UI.GOLD, 0.4)
-		draw_style_box(UI.box(Color(0.03, 0.01, 0.06, 0.98), border, 14, 3 if win else 2, 20.0 if win else 0.0, 0.0), r)
+		draw_style_box(UI.box(Color("191c23"), border if win else Color(1, 1, 1, 0.08), 8, 2 if win else 1, 0.0, 0.0), r)
 		var titled: bool = sym.id == "seven" or sym.id == "bar"
 		var f := UI.font("title", 900) if titled else UI.font("body", 700)
 		var fs := 54 if sym.id == "bar" else 96
@@ -87,7 +87,7 @@ func setup(m) -> void:
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(center)
 	var mp := PanelContainer.new()
-	mp.add_theme_stylebox_override("panel", UI.box(Color(0.1, 0.02, 0.06, 0.85), UI.GOLD, 28, 3, 24.0, 30.0))
+	mp.add_theme_stylebox_override("panel", UI.box(Color(1, 1, 1, 0.02), Color.TRANSPARENT, 8, 0, 0.0, 30.0))
 	mp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.add_child(mp)
 	var v := UI.vbox(18)

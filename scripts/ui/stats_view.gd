@@ -93,7 +93,7 @@ func refresh() -> void:
 		var seen: bool = owned or L.mods.has(id)
 		var col: Color = Data.TAGS[m.tag]
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", UI.box(Color(col, 0.08 if owned else 0.02), Color(col, 0.5 if owned else 0.15), 8, 1, 0.0, 8.0))
+		p.add_theme_stylebox_override("panel", UI.box(Color(1, 1, 1, 0.035 if owned else 0.015), Color.TRANSPARENT, 4, 0, 0.0, 8.0))
 		var v := UI.vbox(2)
 		p.add_child(v)
 		var hrow := UI.hbox()

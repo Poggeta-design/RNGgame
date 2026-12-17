@@ -39,13 +39,13 @@ class CardFace extends Control:
 		var w := size.x * absf(cos((1.0 - flip) * PI / 2.0))
 		var r := Rect2(Vector2((size.x - w) / 2.0, 10 + lift), Vector2(w, size.y - 20))
 		if not face_up or card.is_empty():
-			draw_style_box(UI.box(Color(0.12, 0.03, 0.2, 0.95), Color(UI.MAGENTA, 0.6), 12, 2, 0.0, 0.0), r)
+			draw_style_box(UI.box(Color("232733"), Color(1, 1, 1, 0.08), 8, 1, 0.0, 0.0), r)
 			var c := r.get_center()
 			for i in 4:
 				draw_arc(c, 18.0 + i * 12.0, t + i, t + i + PI, 24, Color(UI.MAGENTA, 0.35 - i * 0.06), 2.0, true)
 			return
 		var col: Color = Data.SUIT_COLORS[card.s]
-		var sb := UI.box(Color(0.06, 0.02, 0.11, 0.98), col if held else Color(col, 0.6), 12, 3 if held else 2, 18.0 if held else 6.0, 0.0)
+		var sb := UI.box(Color("1b1e25"), col if held else Color(1, 1, 1, 0.1), 8, 2 if held else 1, 0.0, 0.0)
 		draw_style_box(sb, r)
 		if w < 40.0:
 			return
@@ -94,7 +94,7 @@ func setup(m) -> void:
 	ph.add_child(progress_bar)
 	tv.add_child(ph)
 	var felt := UI.panel(UI.RED, 0.2, 20.0)
-	felt.add_theme_stylebox_override("panel", UI.box(Color(0.1, 0.01, 0.07, 0.8), Color(UI.RED, 0.3), 24, 1, 0.0, 24.0))
+	felt.add_theme_stylebox_override("panel", UI.box(Color(1, 1, 1, 0.02), Color.TRANSPARENT, 8, 0, 0.0, 24.0))
 	felt.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.add_child(felt)
 	var fv := UI.vbox(16)
