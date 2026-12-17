@@ -8,6 +8,7 @@ const VIEWS := [
 	{"id": "slots", "name": "SLOTS", "glyph": "7", "script": "res://scripts/ui/slots_view.gd"},
 	{"id": "wheel", "name": "WHEEL", "glyph": "◎", "script": "res://scripts/ui/wheel_view.gd"},
 	{"id": "prestige", "name": "PRESTIGE", "glyph": "✦", "script": "res://scripts/ui/prestige_view.gd"},
+	{"id": "codex", "name": "CODEX", "glyph": "✧", "script": "res://scripts/ui/codex_view.gd"},
 	{"id": "stats", "name": "STATS", "glyph": "≡", "script": "res://scripts/ui/stats_view.gd"},
 	{"id": "settings", "name": "SETTINGS", "glyph": "⚙", "script": "res://scripts/ui/settings_view.gd"},
 ]
@@ -24,8 +25,10 @@ var current := ""
 var cur_labels := {}
 var cur_boxes := {}
 var buff_row: HBoxContainer
+var buff_holder: Control
 var stat_luck: Label
 var stat_speed: Label
+var stat_system: Label
 var shake := 0.0
 var flash := 0.0
 var refresh_acc := 0.0
@@ -35,6 +38,11 @@ var last_float := 0.0
 var last_burst := 0.0
 var last_callout := 0.0
 var last_callout_power := 0
+var holding := false
+var last_hold := -10.0
+var shown := {}  # currency -> displayed log value (for smooth tick-ups)
+var event_card: Control
+signal revealed(r: Dictionary, show: bool)
 
 
 func _ready() -> void:
@@ -89,6 +97,9 @@ func _ready() -> void:
 	Game.hand_resolved.connect(_on_hand)
 	Game.slot_spun.connect(_on_slots)
 	Game.wheel_spun.connect(_on_wheel)
+	Game.constellation.connect(_on_constellation)
+	Game.system_choice.connect(func(): _show_systems.call_deferred())
+	Game.event_changed.connect(_on_event_changed)
 	for id in Game.owned_mods():
 		known_unlocks[id] = true
 	show_view("roll")
@@ -97,6 +108,8 @@ func _ready() -> void:
 		_show_offline.call_deferred()
 	elif Game.life.rolls == 0:
 		_show_welcome.call_deferred()
+	if not Game.space.choices.is_empty():
+		_show_systems.call_deferred()
 
 
 func _build_top_bar() -> Control:
@@ -129,13 +142,28 @@ func _build_top_bar() -> Control:
 		h.add_child(b)
 		cur_labels[c] = amt
 		cur_boxes[c] = b
-	h.add_child(UI.spacer())
-	buff_row = UI.hbox(8)
-	h.add_child(buff_row)
+	# buffs sit in a clipped strip so a pile of them can never push the layout wider
+	buff_holder = Control.new()
+	buff_holder.clip_contents = true
+	buff_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buff_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(buff_holder)
+	buff_row = UI.hbox(6)
+	buff_holder.add_child(buff_row)
 	# live run stats on the right edge of the bar
 	var sep2 := VSeparator.new()
 	sep2.add_theme_stylebox_override("separator", UI.box(UI.LINE, Color.TRANSPARENT, 0, 0, 0.0, 0.0))
 	h.add_child(sep2)
+	stat_system = UI.label("", 18, UI.TEXT, "title", 700)
+	var ssv := UI.vbox(-4)
+	ssv.alignment = BoxContainer.ALIGNMENT_CENTER
+	stat_system.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ssv.add_child(stat_system)
+	var sscap := UI.label("Star system", 12, UI.DIM, "body", 500)
+	sscap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ssv.add_child(sscap)
+	ssv.custom_minimum_size = Vector2(120, 0)
+	h.add_child(ssv)
 	for pair in [["Luck", UI.GREEN], ["Rolls / sec", UI.CYAN]]:
 		var sv := UI.vbox(-4)
 		sv.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -231,6 +259,7 @@ func view_unlocked(id: String) -> bool:
 		"slots": return Game.stat("slots") > 0.0
 		"wheel": return Game.stat("wheel") > 0.0
 		"prestige": return Game.run.coins >= 7.0 or Game.life.prestiges[0] > 0
+		"codex": return Game.life.rolls >= 20
 	return true
 
 
@@ -244,6 +273,20 @@ func _process(delta: float) -> void:
 	flash = move_toward(flash, 0.0, delta * 2.5)
 	bg_mat.set_shader_parameter("flash", flash)
 	bg_mat.set_shader_parameter("res", size)
+	# numbers roll up smoothly toward their real value
+	for c in cur_labels:
+		var target: float = Game.cur[c]
+		var have: float = shown.get(c, target)
+		if N.is_zero(target) or N.is_zero(have) or absf(target - have) > 3.0 or target < have:
+			have = target
+		else:
+			have = lerpf(have, target, minf(1.0, delta * 9.0))
+			if absf(target - have) < 0.0005:
+				have = target
+		shown[c] = have
+		cur_labels[c].text = N.fmt(have)
+	if event_card and not Game.space.event.is_empty():
+		event_card.get_meta("bar").value = Game.space.event.left
 	refresh_acc += delta
 	if refresh_acc >= 0.1:
 		refresh_acc = 0.0
@@ -262,8 +305,10 @@ func manual_roll() -> void:
 
 
 func refresh() -> void:
-	for c in cur_labels:
-		cur_labels[c].text = N.fmt(Game.cur[c])
+	var sysd: Dictionary = Game.current_system()
+	stat_system.text = sysd.name
+	stat_system.add_theme_color_override("font_color", sysd.color)
+	stat_system.get_parent().visible = Game.life.prestiges[1] > 0
 	stat_luck.text = "x" + Data._num(Game.luck_now()) if Game.luck_now() < 1000.0 else N.fmt_mult(N.log10(Game.luck_now()))
 	var manual_rate := 1.0 / Game.roll_cooldown()
 	var auto := Game.auto_rps() if Game.settings.auto_on else 0.0
@@ -296,7 +341,7 @@ func _refresh_buffs() -> void:
 	var n := Game.buffs.size()
 	while buff_row.get_child_count() < n:
 		var chip := PanelContainer.new()
-		var l := UI.label("", 14, Color.WHITE, "body", 700)
+		var l := UI.label("", 13, Color.WHITE, "body", 600)
 		chip.add_child(l)
 		buff_row.add_child(chip)
 	while buff_row.get_child_count() > n:
@@ -315,7 +360,12 @@ func _refresh_buffs() -> void:
 			"luck": what = "%s Luck" % N.fmt_mult(N.log10(b.val))
 			"chance": what = "%s Triggers" % N.fmt_mult(N.log10(b.val))
 			"combo": what = "%s Combos" % N.fmt_mult(N.log10(b.val))
-		l.text = "%s  %s  %ds" % [b.name, what, int(ceil(left))]
+			"shard": what = "%s Shards" % N.fmt_mult(N.log10(b.val))
+		l.text = ("%s  %s  %ds" % [b.name, what, int(ceil(left))]) if n <= 2 else ("%s %ds" % [what, int(ceil(left))])
+		chip.tooltip_text = b.name
+	# right-align the strip inside its clipped holder
+	buff_row.reset_size()
+	buff_row.position = Vector2(maxf(0.0, buff_holder.size.x - buff_row.size.x), (buff_holder.size.y - buff_row.size.y) / 2.0)
 
 
 # ------------------------------------------------------------------ events
@@ -327,14 +377,52 @@ func orb_center() -> Vector2:
 	return get_rect().size / 2.0
 
 
+## Big rolls get a beat of anticipation: the planet charges up, the stars slow,
+## then the result lands (with a supernova from Legendary up).
 func _on_rolled(r: Dictionary) -> void:
+	if r.manual:
+		Sfx.play("roll", randf_range(0.9, 1.15), -4.0, 0.02)
+	if holding:
+		revealed.emit(r, false)
+		return
+	var tier: int = r.tier
+	var now := Time.get_ticks_msec() / 1000.0
+	var big: bool = current == "roll" and tier >= 4 and tier >= Game.life.best_tier - 2 \
+		and (r.manual or tier >= Game.life.best_tier - 1) and now - last_hold > 2.5
+	if big:
+		holding = true
+		last_hold = now
+		var dur := 0.45 + 0.07 * minf(tier, 10)
+		Sfx.play("charge", 0.9 + 0.3 * (1.0 - dur), -3.0, 0.1)
+		var rv = views.get("roll")
+		if rv and rv.has_method("charge_up"):
+			rv.charge_up(dur, Data.tier_color(tier))
+		var tw := create_tween()
+		tw.tween_method(func(v): bg_mat.set_shader_parameter("speed", v), 1.0, 0.15, dur * 0.8)
+		tw.tween_interval(dur * 0.2)
+		tw.tween_callback(func():
+			bg_mat.set_shader_parameter("speed", 1.0)
+			holding = false
+			revealed.emit(r, true)
+			_reveal(r, true))
+		return
+	revealed.emit(r, true)
+	_reveal(r, false)
+
+
+func _reveal(r: Dictionary, charged: bool) -> void:
 	var tier: int = r.tier
 	var col := Data.tier_color(tier, Time.get_ticks_msec() / 1000.0)
 	var on_roll := current == "roll"
 	var center := orb_center()
 	var popups: bool = Game.settings.popups
-	if r.manual:
-		Sfx.play("roll", randf_range(0.9, 1.15), -4.0, 0.02)
+	if charged and tier >= 4:
+		Sfx.play("nova", 1.1 - minf(tier, 10) * 0.03, 0.0, 0.3)
+		fx.supernova(center, col, 0.6 + minf(tier, 10) * 0.08)
+		flash = maxf(flash, 0.6 + tier * 0.04)
+		bg_mat.set_shader_parameter("flash_color", col)
+		if Game.settings.shake:
+			shake = maxf(shake, 8.0 + tier * 1.5)
 	if tier >= 2 and (r.manual or tier >= 3):
 		var snd := "coin"
 		if tier >= 7:
@@ -365,7 +453,7 @@ func _on_rolled(r: Dictionary) -> void:
 	# big callouts: rate-limited unless the new one is bigger than the last
 	var power: int = tier * 3 + r.count
 	var can_call: bool = now - last_callout > 1.4 or power > last_callout_power + 3
-	if tier >= maxi(6, Game.life.best_tier - 2) and can_call and (on_roll or record):
+	if (charged or tier >= maxi(6, Game.life.best_tier - 2)) and can_call and (on_roll or record):
 		last_callout = now
 		last_callout_power = power
 		fx.callout(Data.TIERS[tier].name.to_upper(), "+" + N.fmt(r.coins) + " Coins", col, 70)
@@ -403,7 +491,10 @@ func _on_bought(id: String) -> void:
 			new_mod = true
 		elif k == "auto" and Game.node_level(id) == 1 and nd.tree == "main" and Game.life.prestiges[0] == 0:
 			toast("AUTO-ROLL ONLINE", UI.CYAN)
-	Sfx.play("unlock" if new_mod else "buy", randf_range(0.95, 1.08), -2.0, 0.04)
+	var lvp := float(Game.node_level(id)) / maxf(1.0, float(nd.max))
+	Sfx.play("unlock" if new_mod else "buy", 0.92 + 0.3 * lvp + randf_range(-0.02, 0.02), -2.0, 0.04)
+	if Game.node_level(id) >= nd.max and nd.max > 1:
+		toast("MAXED  ·  %s" % nd.name, UI.GOLD)
 
 
 func _on_prestiged(layer: int) -> void:
@@ -503,8 +594,14 @@ func close_modal() -> void:
 
 func _show_offline() -> void:
 	var r: Dictionary = Game.offline_report
-	show_modal("WELCOME BACK", "You were away for %s.\nYour machines kept rolling and earned\n\n+%s Coins" % [
-		N.fmt_time(r.away), N.fmt(r.coins)], UI.GOLD, [["Collect", Callable()]])
+	var rolls: float = Game.auto_rps() * r.away * Game.stat("offline")
+	var lines := "You were away for %s.\n\nYour auto-rollers made about %s rolls at %d%% efficiency and earned\n\n+%s Coins" % [
+		N.fmt_time(r.away), N.fmt(N.log10(maxf(rolls, 1.0))), int(Game.stat("offline") * 100.0), N.fmt(r.coins)]
+	if not N.is_zero(Game.cur.coins) and r.coins > Game.cur.coins - 6.0:
+		lines += "\n(%s of what you now hold)" % ("%d%%" % int(clampf(pow(10.0, r.coins - Game.cur.coins), 0.0, 1.0) * 100.0))
+	if Game.life.prestiges[1] > 0:
+		lines += "\n\nStill orbiting in %s." % Game.current_system().name
+	show_modal("WELCOME BACK", lines, UI.GOLD, [["Collect", Callable()]])
 	Game.offline_report = {}
 
 
@@ -517,3 +614,132 @@ func _show_infinite() -> void:
 	Sfx.play("jackpot")
 	show_modal("∞  INFINITE  ∞", "You rolled the Infinite tier, the rarest roll in the game.\n\nYou've beaten Luckforge. Keep pushing for more Destiny, bigger combos and more Infinite rolls.",
 		Color.from_hsv(fmod(Time.get_ticks_msec() / 3000.0, 1.0), 0.6, 1.0), [["Keep rolling", Callable()]])
+
+
+
+# ------------------------------------------------------------------ space features
+
+func _on_constellation(ids: Array, first: Array) -> void:
+	var cdef: Dictionary = Data.CONSTELLATIONS[ids[-1]]
+	if current == "roll" or not first.is_empty():
+		Sfx.play("constellation", randf_range(0.97, 1.03), -1.0, 0.6)
+		var now := Time.get_ticks_msec() / 1000.0
+		if now - last_callout > 0.8 or not first.is_empty():
+			last_callout = now
+			fx.callout("✦ " + cdef.name.to_upper() + " ✦", cdef.desc, cdef.color, 60)
+	for id in first:
+		toast("NEW CONSTELLATION  ·  %s  ·  added to the Codex" % Data.CONSTELLATIONS[id].name, Data.CONSTELLATIONS[id].color)
+
+
+func _show_systems() -> void:
+	if Game.space.choices.is_empty():
+		return
+	close_modal()
+	Sfx.play("warp", 1.0, -1.0, 0.5)
+	modal = ColorRect.new()
+	modal.color = Color(0.01, 0.02, 0.05, 0.85)
+	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(modal)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal.add_child(center)
+	var v := UI.vbox(22)
+	center.add_child(v)
+	var t := UI.title("CHOOSE YOUR NEXT STAR SYSTEM", 30, UI.CYAN)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var sub := UI.label("Its rules last until your next Ascend.", 16, UI.DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
+	var row := UI.hbox(18)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	for id in Game.space.choices:
+		var sdef: Dictionary = Data.SYSTEMS[id]
+		var col: Color = sdef.color
+		var p := PanelContainer.new()
+		var sb := UI.box(Color(0.04, 0.07, 0.16, 0.95), Color(col, 0.5), 10, 1, 0.0, 20.0)
+		p.add_theme_stylebox_override("panel", sb)
+		p.custom_minimum_size = Vector2(300, 300)
+		row.add_child(p)
+		var cv := UI.vbox(12)
+		p.add_child(cv)
+		var star := UI.label("✺" if id != "nebula" else "☁", 64, col, "body", 600, true)
+		star.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cv.add_child(star)
+		var nm := UI.label(sdef.name.to_upper(), 22, col, "title", 800, true)
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cv.add_child(nm)
+		var d := UI.label(sdef.desc, 15, UI.TEXT)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		d.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		cv.add_child(d)
+		var seen := int(Game.life.systems.get(id, 0))
+		var tag := UI.label("NEW SYSTEM" if seen == 0 else "visited %d times" % seen, 12, UI.GOLD if seen == 0 else UI.FAINT, "title", 600)
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cv.add_child(tag)
+		var b := UI.button("WARP HERE", col, 17)
+		b.custom_minimum_size = Vector2(0, 44)
+		b.pressed.connect(func():
+			close_modal()
+			Game.choose_system(id)
+			Sfx.play("unlock")
+			flash = 1.0
+			bg_mat.set_shader_parameter("flash_color", col)
+			fx.callout(sdef.name.to_upper(), sdef.desc, col, 64))
+		cv.add_child(b)
+
+
+func _on_event_changed() -> void:
+	if event_card:
+		event_card.queue_free()
+		event_card = null
+	var ev: Dictionary = Game.space.event
+	if ev.is_empty():
+		return
+	var e: Dictionary = Data.EVENTS[ev.id]
+	Sfx.play("event", 1.0, -2.0, 1.0)
+	var p := PanelContainer.new()
+	var sb := UI.box(Color(0.03, 0.06, 0.15, 0.96), Color(UI.GOLD, 0.6), 10, 1, 0.0, 16.0)
+	p.add_theme_stylebox_override("panel", sb)
+	p.custom_minimum_size = Vector2(380, 0)
+	p.z_index = 20
+	add_child(p)
+	event_card = p
+	var v := UI.vbox(8)
+	p.add_child(v)
+	var hh := UI.hbox(8)
+	hh.add_child(UI.label("☄", 22, UI.GOLD, "body", 700, true))
+	hh.add_child(UI.label(e.name.to_upper(), 18, UI.GOLD, "title", 800, true))
+	v.add_child(hh)
+	var tx := UI.label(e.text, 14, UI.TEXT)
+	tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tx.custom_minimum_size = Vector2(348, 0)
+	v.add_child(tx)
+	var bar := UI.bar(UI.GOLD, 4)
+	bar.max_value = 30.0
+	bar.value = 30.0
+	v.add_child(bar)
+	for k in ["a", "b"]:
+		var opt: Dictionary = e[k]
+		var odds := "" if float(opt.odds) >= 1.0 else "  (%d%%)" % int(float(opt.odds) * 100.0)
+		var b := UI.button(opt.label + odds, UI.GOLD if k == "a" else UI.RED, 15)
+		b.custom_minimum_size = Vector2(0, 38)
+		b.pressed.connect(func():
+			var res := Game.resolve_event(k)
+			if res.is_empty():
+				return
+			Sfx.play("unlock" if res.ok else "bad", 1.0, -1.0, 0.2)
+			toast("%s  ·  %s" % [res.name, res.text], UI.GREEN if res.ok else UI.RED)
+			if res.ok:
+				fx.burst(b.global_position + b.size / 2.0, UI.GOLD, 60, 500.0))
+		v.add_child(b)
+	p.set_meta("bar", bar)
+	var vp := get_viewport_rect().size
+	p.position = Vector2(vp.x - 380 - 28, vp.y)
+	await get_tree().process_frame
+	if not is_instance_valid(p):
+		return
+	p.reset_size()
+	create_tween().tween_property(p, "position:y", vp.y - p.size.y - 28, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

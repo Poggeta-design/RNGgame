@@ -193,7 +193,7 @@ func setup(m) -> void:
 	rv.add_child(UI.title("ROLL LOG", 18, UI.GOLD))
 	log_box = UI.vbox(2)
 	rv.add_child(log_box)
-	Game.rolled.connect(_on_rolled)
+	main.revealed.connect(_on_rolled)
 
 
 func orb_global_center() -> Vector2:
@@ -230,8 +230,15 @@ func _rebuild_mods() -> void:
 		mods_grid.add_child(l)
 
 
-func _on_rolled(r: Dictionary) -> void:
+func charge_up(dur: float, col: Color) -> void:
+	orb.charge_up(dur, col)
+
+
+func _on_rolled(r: Dictionary, show: bool = true) -> void:
 	if not visible:
+		return
+	if not show:
+		_add_log(r, false)
 		return
 	# fast auto-rolls: throttle the heavy visuals, but always show manual and big rolls
 	var important: bool = r.manual or r.tier >= 3 or r.count >= 3

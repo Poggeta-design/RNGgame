@@ -13,7 +13,7 @@ func _initialize() -> void:
 	if args.size() > 1:
 		scenario = args[1]
 	DirAccess.make_dir_recursive_absolute(out)
-	create_timer(70.0).timeout.connect(func():
+	create_timer(120.0).timeout.connect(func():
 		print("watchdog quit")
 		quit(1))
 	run.call_deferred()
@@ -103,6 +103,40 @@ func run() -> void:
 		main.views["tree"]._center()
 		await wait(0.4)
 		await snap("tree_fortune_" + scenario)
+	if scenario == "late":
+		main.show_view("roll")
+		await wait(0.3)
+		var big: Dictionary = G.roll(false)
+		await wait(0.3)
+		big.tier = 8
+		big.manual = true
+		main.holding = false
+		main.last_hold = -10.0
+		main._on_rolled(big)
+		await wait(0.55)
+		await snap("charge_" + scenario)
+		await wait(0.6)
+		await snap("nova_" + scenario)
+		await wait(1.5)
+		G.constellation.emit(["meteor"], ["meteor"])
+		await wait(0.3)
+		await snap("constellation_" + scenario)
+		G.space.event = {"id": "comet", "left": 30.0}
+		G.event_changed.emit()
+		await wait(0.6)
+		await snap("event_" + scenario)
+		G.space.choices = ["dying", "pulsar", "twin"]
+		main._show_systems()
+		await wait(0.3)
+		await snap("systems_" + scenario)
+		main.close_modal()
+		G.space.choices = []
+		G.life.constellations = {"meteor": 3, "binary": 12}
+		G.life.systems = {"home": 1, "dying": 2}
+		G.life.events = {"comet": 1}
+		main.show_view("codex")
+		await wait(0.4)
+		await snap("codex_" + scenario)
 	main.show_view("settings")
 	await wait(0.2)
 	await snap("settings_" + scenario)

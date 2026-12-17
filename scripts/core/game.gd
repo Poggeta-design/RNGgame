@@ -11,10 +11,17 @@ signal hand_resolved(result: Dictionary)
 signal slot_spun(result: Dictionary)
 signal wheel_spun(result: Dictionary)
 signal bought(node_id: String)
+signal event_changed
+signal system_choice
+signal constellation(ids: Array, first: Array)
 
 const SAVE_PATH := "user://save.json"
 ## Bumped to 2 with the rebalance: older saves are discarded so everyone starts fresh.
 const SAVE_VERSION := 2
+const UI_GOLD := Color("ffc65c")
+const UI_GREEN := Color("7ef0b0")
+const UI_PURPLE := Color("a98bff")
+const UI_CYAN := Color("6fe3ff")
 const MAX_VISIBLE_RPS := 20.0
 
 ## Prestige layers: requirement (log10 of the source amount) and divisor.
@@ -45,6 +52,9 @@ var run := {}
 var asc := {}
 var trn := {}
 var life := {}
+const CONSTELLATION_CD := 60.0
+var const_last := {}
+var space := {}  # current star system, pending system choice, live event
 var settings := {}
 var cards := {}
 var slots := {}
@@ -75,10 +85,12 @@ func new_game() -> void:
 	run = {"coins": N.ZERO, "rolls": 0, "time": 0.0, "best_tier": 0, "best_combo": 0, "best_roll": N.ZERO}
 	asc = {"fortune": N.ZERO}
 	trn = {"fate": N.ZERO}
+	space = {"system": "home", "choices": [], "event": {}, "event_timer": 240.0}
 	life = {
 		"rolls": 0, "coins": N.ZERO, "best_tier": 0, "best_combo": 0, "best_roll": N.ZERO,
 		"tiers": [], "mods": {}, "prestiges": [0, 0, 0], "time": 0.0, "infinite": false,
 		"hands": 0, "best_hand": -1, "spins": 0, "jackpots": 0, "wheel_spins": 0,
+		"constellations": {}, "systems": {"home": 1}, "events": {},
 	}
 	for i in Data.TIERS.size():
 		life.tiers.append(0)
@@ -124,6 +136,15 @@ func recompute() -> void:
 	s.combo += st.get("combo", 0) * N.log10(1.0 + 0.5 * wp)
 	s.shard += st.get("shards", 0) * N.log10(1.0 + wp)
 	s.fortune += st.get("fortune", 0) * N.log10(1.0 + 0.25 * wp)
+	# star system rules
+	var sys: Dictionary = Data.SYSTEMS.get(space.get("system", "home"), Data.SYSTEMS.home).fx
+	for k in ["coin", "luck", "shard", "chance", "combo", "fortune", "fate"]:
+		if sys.has(k):
+			s[k] += N.log10(sys[k])
+	s.streak_cap += sys.get("streak_cap", 0.0)
+	s.speed *= sys.get("speed_mult", 1.0)
+	s["cd_mult"] = sys.get("cd_mult", 1.0)
+	s["tier_bonus_chance"] = sys.get("tier_bonus_chance", 0.0)
 	stats = s
 
 
@@ -219,7 +240,10 @@ var manual_cd := 0.0
 
 
 func roll_cooldown() -> float:
-	return BASE_ROLL_CD / (1.0 + stat("quick"))
+	var m := stat("cd_mult")
+	if m <= 0.0:
+		m = 1.0
+	return BASE_ROLL_CD * m / (1.0 + stat("quick"))
 
 
 func cooldown_frac() -> float:
@@ -269,6 +293,23 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 		if pool.is_empty():
 			break
 		fired.append(pool[rng.randi() % pool.size()])
+	# constellations: named sets of modifiers that all fired together
+	var lit := []
+	var first_lit := []
+	for cid in Data.CONSTELLATION_ORDER:
+		var cdef: Dictionary = Data.CONSTELLATIONS[cid]
+		var all_in := true
+		for mid in cdef.mods:
+			if not (mid in fired):
+				all_in = false
+				break
+		# each constellation can only light up once a minute, so it stays a moment, not a constant buff
+		if all_in and time - float(const_last.get(cid, -1000.0)) >= CONSTELLATION_CD:
+			const_last[cid] = time
+			lit.append(cid)
+			if int(life.constellations.get(cid, 0)) == 0:
+				first_lit.append(cid)
+			life.constellations[cid] = int(life.constellations.get(cid, 0)) + 1
 	# rarity changes
 	for id in fired:
 		var m: Dictionary = Data.MODS[id]
@@ -284,6 +325,10 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 			tier += int(m.val)
 		elif m.kind == "phoenix" and tier <= 1:
 			tier = 3
+	for cid in lit:
+		tier += int(Data.CONSTELLATIONS[cid].fx.get("tier", 0))
+	if stat("tier_bonus_chance") > 0.0 and rng.randf() < stat("tier_bonus_chance"):
+		tier += 1
 	if tier > natural:
 		tier = mini(tier, Data.TIERS.size() - 2)
 	tier = maxi(tier, natural)
@@ -306,6 +351,19 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 			"singularity":
 				mult += N.log10(mod_mult(m.val))
 				count += 5
+	for cid in lit:
+		var cfx: Dictionary = Data.CONSTELLATIONS[cid].fx
+		var ccol: Color = Data.CONSTELLATIONS[cid].color
+		if cfx.has("coin"):
+			mult += N.log10(cfx.coin)
+		if cfx.has("shard"):
+			shard_mult += N.log10(cfx.shard)
+		count += int(cfx.get("combo", 0))
+		streak_add += int(cfx.get("streak", 0))
+		super_rolls += int(cfx.get("super", 0))
+		for bk in ["buff_coin", "buff_luck", "buff_chance"]:
+			if cfx.has(bk):
+				add_buff("c_" + cid, Data.CONSTELLATIONS[cid].name, bk.substr(5), cfx[bk][0], cfx[bk][1], ccol)
 	var combo := 0.0
 	if count >= 2:
 		combo = N.log10(1.0 + 0.25 * pow(count - 1, 2.0)) + stat("combo") + buff_sum("combo")
@@ -345,7 +403,7 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 		coins = base + coin_softcap(boost)
 	var shards := N.ZERO
 	if tier >= 2:
-		shards = 1.5 * N.log10(tier - 1.0) + stat("shard") + shard_mult
+		shards = 1.5 * N.log10(tier - 1.0) + stat("shard") + shard_mult + buff_sum("shard")
 	gain("coins", coins)
 	gain("shards", shards)
 	# bookkeeping
@@ -378,7 +436,10 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 		"combo": Data.combo_name(count) if count >= 2 else "", "combo_mult": combo,
 		"synergies": synergies, "coins": coins, "shards": shards, "streak": streak,
 		"manual": manual, "super": superroll, "first_infinite": first_infinite,
+		"constellations": lit, "first_constellations": first_lit,
 	}
+	if not lit.is_empty():
+		constellation.emit(lit, first_lit)
 	rolled.emit(result)
 	return result
 
@@ -422,6 +483,7 @@ func _process(delta: float) -> void:
 func tick(delta: float) -> void:
 	time += delta
 	manual_cd = maxf(0.0, manual_cd - delta)
+	_tick_events(delta)
 	run.time += delta
 	life.time += delta
 	# buffs
@@ -648,12 +710,102 @@ func prestige(layer: int) -> bool:
 	recompute()
 	if stat("start") > 0.0:
 		cur.coins = stat("start")
+	if layer >= 1:
+		_offer_systems()
 	prestiged.emit(layer)
 	notify.emit("%s! +%s %s" % [L.name.to_upper(), N.fmt(g), L.gain.capitalize()], L.color)
 	changed.emit()
 	if not headless:
 		save_game()
 	return true
+
+
+# ================================================================== star systems
+
+func _offer_systems() -> void:
+	var pool: Array = Data.SYSTEM_ORDER.duplicate()
+	pool.erase("home")
+	pool.erase(space.system)
+	pool.shuffle()
+	space.choices = pool.slice(0, 3)
+	if headless:
+		choose_system(space.choices[0])
+	else:
+		system_choice.emit()
+
+
+func choose_system(id: String) -> void:
+	if not Data.SYSTEMS.has(id):
+		return
+	space.system = id
+	space.choices = []
+	life.systems[id] = int(life.systems.get(id, 0)) + 1
+	recompute()
+	var sdef: Dictionary = Data.SYSTEMS[id]
+	notify.emit("Arrived at %s: %s" % [sdef.name, sdef.desc], sdef.color)
+	changed.emit()
+
+
+func current_system() -> Dictionary:
+	return Data.SYSTEMS.get(space.system, Data.SYSTEMS.home)
+
+
+# ================================================================== events
+
+func _tick_events(delta: float) -> void:
+	if headless or life.rolls < 100:
+		return
+	if space.event.is_empty():
+		space.event_timer -= delta
+		if space.event_timer <= 0.0:
+			space.event_timer = rng.randf_range(180.0, 360.0)
+			var id: String = Data.EVENT_ORDER[rng.randi() % Data.EVENT_ORDER.size()]
+			space.event = {"id": id, "left": 30.0}
+			event_changed.emit()
+	else:
+		space.event.left -= delta
+		if space.event.left <= 0.0:
+			space.event = {}
+			event_changed.emit()
+
+
+func resolve_event(choice: String) -> Dictionary:
+	if space.event.is_empty():
+		return {}
+	var id: String = space.event.id
+	var ev: Dictionary = Data.EVENTS[id]
+	var opt: Dictionary = ev[choice]
+	var ok := rng.randf() < float(opt.odds)
+	var out: Dictionary = opt.win if ok else opt.get("lose", {"text": "Nothing happens."})
+	_apply_outcome(out, ev.name)
+	life.events[id] = int(life.events.get(id, 0)) + 1
+	space.event = {}
+	event_changed.emit()
+	changed.emit()
+	return {"ok": ok, "text": out.get("text", ""), "name": ev.name}
+
+
+func _apply_outcome(o: Dictionary, src: String) -> void:
+	if o.has("coins_pct"):
+		var p: float = o.coins_pct
+		if p > 0.0 and not N.is_zero(cur.coins):
+			gain("coins", cur.coins + N.log10(p))
+		elif p < 0.0:
+			cur.coins = cur.coins + N.log10(1.0 + p)
+	if o.has("shards_pct"):
+		var q: float = o.shards_pct
+		if q > 0.0 and not N.is_zero(cur.shards):
+			gain("shards", cur.shards + N.log10(q))
+		elif q < 0.0:
+			cur.shards = cur.shards + N.log10(1.0 + q)
+	if o.has("income_s") and not N.is_zero(income_rate):
+		gain("coins", income_rate + N.log10(o.income_s))
+	super_rolls += int(o.get("super", 0))
+	var cols := {"coin": UI_GOLD, "luck": UI_GREEN, "chance": UI_PURPLE, "shard": UI_CYAN}
+	for bk in ["buff_coin", "buff_luck", "buff_chance", "buff_shard"]:
+		if o.has(bk):
+			var ty: String = bk.substr(5)
+			add_buff("ev_" + ty, src, ty, o[bk][0], o[bk][1], cols[ty])
 
 
 # ================================================================== buffs
@@ -887,7 +1039,7 @@ func to_dict() -> Dictionary:
 		"cur": cur, "levels": levels, "time": time, "streak": streak, "charge": charge,
 		"super_rolls": super_rolls, "run": run, "asc": asc, "trn": trn, "life": life,
 		"settings": settings, "cards": {"progress": cards.progress}, "wheel": wheel,
-		"income_rate": income_rate,
+		"income_rate": income_rate, "space": space,
 	}
 
 
@@ -926,6 +1078,10 @@ func load_game() -> void:
 	_merge(asc, d.get("asc", {}))
 	_merge(trn, d.get("trn", {}))
 	_merge(life, d.get("life", {}))
+	_merge(space, d.get("space", {}))
+	if not Data.SYSTEMS.has(space.system):
+		space.system = "home"
+	space.event = {}
 	for k in ["rolls", "best_tier", "best_combo", "hands", "best_hand", "spins", "jackpots", "wheel_spins"]:
 		life[k] = int(life[k])
 	for i in life.tiers.size():

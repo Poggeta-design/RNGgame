@@ -19,6 +19,10 @@ var planet_mat: ShaderMaterial
 var overlay: Control
 var moon_a := -PI / 2.0
 var wave := 0.0
+var charging := 0.0  # seconds left in a charge-up
+var charge_dur := 1.0
+var charge_col := Color.WHITE
+var jitter := Vector2.ZERO
 var wave_col := Color.WHITE
 
 
@@ -50,8 +54,24 @@ func hit(new_tier: int, strength: float) -> void:
 	wave_col = target_color
 
 
+func charge_up(dur: float, col: Color) -> void:
+	charging = dur
+	charge_dur = dur
+	charge_col = col
+
+
 func _process(delta: float) -> void:
 	t += delta
+	if charging > 0.0:
+		charging = maxf(0.0, charging - delta)
+		var k := 1.0 - charging / charge_dur
+		# the planet heats up toward the coming rarity, spins faster and trembles
+		target_color = color.lerp(charge_col, k * 0.6)
+		pulse = maxf(pulse, k * 1.3)
+		spin += delta * 10.0 * k
+		jitter = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * 3.0 * k
+	else:
+		jitter = Vector2.ZERO
 	pulse = move_toward(pulse, 0.0, delta * 2.2)
 	rays = move_toward(rays, minf(tier / 10.0, 0.5), delta * 0.8)
 	spin += delta * (0.25 + pulse * 2.0)
@@ -70,7 +90,7 @@ func _process(delta: float) -> void:
 	var r := _radius()
 	var side := r * 2.0 / 0.62
 	planet.size = Vector2(side, side)
-	planet.position = size / 2.0 - planet.size / 2.0
+	planet.position = size / 2.0 - planet.size / 2.0 + jitter
 	planet_mat.set_shader_parameter("base", color)
 	planet_mat.set_shader_parameter("pulse", pulse)
 	planet_mat.set_shader_parameter("spin", spin * 0.15)
@@ -92,6 +112,12 @@ func _draw() -> void:
 	# back half of the orbit ring (behind the planet)
 	var c := size / 2.0
 	var o := _orbit()
+	if charging > 0.0:
+		var k := 1.0 - charging / charge_dur
+		for i in 24:
+			var a := TAU * i / 24.0 + t * 2.0
+			var dist := _radius() * (2.6 - 1.5 * fmod(k * 2.0 + i * 0.13, 1.0))
+			draw_circle(c + Vector2.from_angle(a) * dist, 2.0 + 2.0 * k, Color(charge_col.lightened(0.4), 0.3 + 0.6 * k))
 	if wave > 0.0:
 		var wr := _radius() * (1.0 + (1.0 - wave) * 0.9)
 		draw_arc(c, wr, 0.0, TAU, 96, Color(wave_col, wave * (0.25 + pulse * 0.3)), 2.0 + 4.0 * wave, true)
@@ -105,7 +131,7 @@ func _draw() -> void:
 func _draw_front() -> void:
 	var c := size / 2.0
 	var o := _orbit()
-	_ellipse(c, o, 0.0, PI, Color(UI.MAGENTA, 0.3 + 0.5 * ready_flash), 1.5)
+	_ellipse_ov(c, o, 0.0, PI, Color(UI.MAGENTA, 0.3 + 0.5 * ready_flash), 1.5)
 	if cd > 0.0:
 		# lit trail along the orbit showing cooldown progress
 		var a0 := -PI / 2.0

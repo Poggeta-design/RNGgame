@@ -84,6 +84,77 @@ static func combo_name(n: int) -> String:
 	return best
 
 
+# ---------------------------------------------------------- constellations
+## Named modifier combos: when every listed modifier fires on the same roll,
+## the constellation lights up with its own effect on top of the normal payout.
+## fx keys: coin (x Coins), shard (x Shards), tier (+tiers), combo (+combo count),
+## streak (+streak), super (next N rolls trigger every modifier),
+## buff_coin / buff_luck / buff_chance: [value, seconds].
+const CONSTELLATIONS := {
+	"binary": {"name": "Binary Star", "mods": ["second", "fourleaf"], "fx": {"tier": 1}, "desc": "Rarity +1 tier", "color": Color("8ff5ff")},
+	"nursery": {"name": "Stellar Nursery", "mods": ["clover", "magnet"], "fx": {"shard": 20.0}, "desc": "x20 Shards", "color": Color("7ef0b0")},
+	"comet": {"name": "Comet Tail", "mods": ["echo", "overgrowth"], "fx": {"streak": 10}, "desc": "Streak +10", "color": Color("6fe3ff")},
+	"wormhole": {"name": "Wormhole", "mods": ["chain", "wild"], "fx": {"combo": 4}, "desc": "Counts as 4 extra modifiers", "color": Color("f08cff")},
+	"meteor": {"name": "Meteor Shower", "mods": ["firedice", "inferno"], "fx": {"coin": 25.0}, "desc": "x25 Coins", "color": Color("ff8a5c")},
+	"eldorado": {"name": "El Dorado", "mods": ["golden", "midas"], "fx": {"coin": 50.0}, "desc": "x50 Coins", "color": Color("ffc65c")},
+	"pulsar": {"name": "Pulsar", "mods": ["battery", "surge"], "fx": {"buff_luck": [2.0, 30.0]}, "desc": "x2 Luck for 30s", "color": Color("8ff5ff")},
+	"flare": {"name": "Solar Flare", "mods": ["phoenix", "inferno"], "fx": {"coin": 10.0, "buff_coin": [3.0, 30.0]}, "desc": "x10 Coins, then x3 Coins for 30s", "color": Color("ff9e5e")},
+	"gaia": {"name": "Gaia", "mods": ["clover", "fourleaf", "overgrowth"], "fx": {"buff_luck": [3.0, 60.0]}, "desc": "x3 Luck for 60s", "color": Color("7ef0b0")},
+	"aurora": {"name": "Aurora", "mods": ["echo", "surge", "chain"], "fx": {"buff_chance": [1.5, 45.0]}, "desc": "x1.5 trigger chances for 45s", "color": Color("a98bff")},
+	"eclipse": {"name": "Total Eclipse", "mods": ["jackpot", "golden", "clover"], "fx": {"coin": 5000.0}, "desc": "x5000 Coins", "color": Color("fff1a8")},
+	"blackhole": {"name": "Black Hole", "mods": ["singularity", "echo"], "fx": {"coin": 1000.0, "super": 5}, "desc": "x1000 Coins, next 5 rolls trigger every modifier", "color": Color("9d8cff")},
+	"bigbang": {"name": "Big Bang", "mods": ["singularity", "starfall", "jackpot"], "fx": {"coin": 1.0e6, "tier": 2}, "desc": "x1,000,000 Coins and +2 tiers", "color": Color("ffffff")},
+}
+const CONSTELLATION_ORDER := ["binary", "nursery", "comet", "wormhole", "meteor", "eldorado", "pulsar",
+	"flare", "gaia", "aurora", "eclipse", "blackhole", "bigbang"]
+
+
+# ------------------------------------------------------------ star systems
+## Each Ascend jumps to a new star system chosen from three. Its rules last until the next Ascend.
+## fx: log10 or flat adjustments added to stats (coin, luck, shard, chance, combo, fortune, fate,
+## speed_mult, cd_mult, streak_cap, tier_bonus_chance).
+const SYSTEMS := {
+	"home": {"name": "Sol", "desc": "Your home system. No special rules.", "fx": {}, "color": Color("ffc65c")},
+	"gravity": {"name": "Gravity Well", "desc": "Streaks pull harder: +20 max streak.", "fx": {"streak_cap": 20.0}, "color": Color("a98bff")},
+	"dying": {"name": "Dying Star", "desc": "High risk, high reward: x5 Coins, but Luck x0.7.", "fx": {"coin": 5.0, "luck": 0.7}, "color": Color("ff6f88")},
+	"binary": {"name": "Binary Pair", "desc": "Two suns: all trigger chances x1.35, combo bonus x0.5.", "fx": {"chance": 1.35, "combo": 0.5}, "color": Color("8ff5ff")},
+	"pulsar": {"name": "Pulsar", "desc": "Spinning fast: auto-roll speed x2, manual cooldown x1.5.", "fx": {"speed_mult": 2.0, "cd_mult": 1.5}, "color": Color("6fe3ff")},
+	"nursery": {"name": "Stellar Nursery", "desc": "Newborn stars: x15 Shards, x0.5 Coins.", "fx": {"shard": 15.0, "coin": 0.5}, "color": Color("7ef0b0")},
+	"nebula": {"name": "Veiled Nebula", "desc": "Hidden fortunes: Luck x1.3, Coins x0.5.", "fx": {"luck": 1.3, "coin": 0.5}, "color": Color("f08cff")},
+	"quasar": {"name": "Quasar", "desc": "Blinding energy: Fortune gain x1.5, Coins x0.6.", "fx": {"fortune": 1.5, "coin": 0.6}, "color": Color("ffffff")},
+	"ringworld": {"name": "Ringworld", "desc": "Orbiting fortune: the manual cooldown is halved.", "fx": {"cd_mult": 0.5}, "color": Color("ff9e5e")},
+	"twin": {"name": "Twin Moons", "desc": "Echoing tides: 5% chance for any roll to gain +1 tier.", "fx": {"tier_bonus_chance": 0.05}, "color": Color("a7b3cf")},
+}
+const SYSTEM_ORDER := ["home", "gravity", "dying", "binary", "pulsar", "nursery", "nebula", "quasar", "ringworld", "twin"]
+
+
+# ------------------------------------------------------------------ events
+## Random space events offer a choice. Each option: label, odds of success, and outcomes.
+## Outcome keys: coins_pct (gain/lose a % of held coins), income_s (seconds of income),
+## shards_pct, buff_coin/buff_luck/buff_chance/buff_shard [val, s], super (rolls), text.
+const EVENTS := {
+	"comet": {"name": "Passing Comet", "text": "A comet streaks across the system, shedding stardust.",
+		"a": {"label": "Ride the tail", "odds": 1.0, "win": {"buff_coin": [3.0, 45.0], "text": "x3 Coins for 45s"}},
+		"b": {"label": "Mine it (risk 20% of coins)", "odds": 0.55, "win": {"coins_pct": 0.6, "text": "+60% Coins!"}, "lose": {"coins_pct": -0.2, "text": "The comet broke apart. -20% Coins"}}},
+	"anomaly": {"name": "Spatial Anomaly", "text": "Something flickers at the edge of the scanner.",
+		"a": {"label": "Probe it", "odds": 0.5, "win": {"buff_luck": [5.0, 25.0], "text": "x5 Luck for 25s"}, "lose": {"text": "It vanished. Nothing happens."}},
+		"b": {"label": "Log it and move on", "odds": 1.0, "win": {"shards_pct": 0.1, "text": "+10% Shards from the readings"}}},
+	"flare": {"name": "Solar Flare", "text": "A flare is about to hit. Shield up or try to harness it?",
+		"a": {"label": "Raise shields", "odds": 1.0, "win": {"buff_shard": [3.0, 60.0], "text": "x3 Shards for 60s"}},
+		"b": {"label": "Harness it (risk 10% of coins)", "odds": 0.5, "win": {"buff_coin": [10.0, 30.0], "text": "x10 Coins for 30s!"}, "lose": {"coins_pct": -0.1, "text": "Overloaded. -10% Coins"}}},
+	"derelict": {"name": "Derelict Probe", "text": "An ancient probe drifts by, still humming.",
+		"a": {"label": "Salvage it", "odds": 1.0, "win": {"income_s": 120.0, "text": "Salvaged 2 minutes of income"}},
+		"b": {"label": "Decode its logs", "odds": 0.4, "win": {"super": 10, "text": "Next 10 rolls trigger every modifier!"}, "lose": {"text": "The logs were corrupted."}}},
+	"wormhole": {"name": "Unstable Wormhole", "text": "A wormhole tears open. It could lead anywhere.",
+		"a": {"label": "Dive in (risk 30% of coins)", "odds": 0.35, "win": {"coins_pct": 2.0, "text": "Jackpot dimension! x3 Coins"}, "lose": {"coins_pct": -0.3, "text": "Lost in the void. -30% Coins"}},
+		"b": {"label": "Send a drone", "odds": 1.0, "win": {"buff_chance": [1.5, 40.0], "text": "x1.5 trigger chances for 40s"}}},
+	"merchant": {"name": "Stellar Merchant", "text": "A trader offers a deal: your shards for luck.",
+		"a": {"label": "Trade 25% of Shards", "odds": 1.0, "win": {"shards_pct": -0.25, "buff_luck": [3.0, 60.0], "text": "x3 Luck for 60s"}},
+		"b": {"label": "Haggle (50/50)", "odds": 0.5, "win": {"buff_luck": [3.0, 60.0], "text": "Free deal! x3 Luck for 60s"}, "lose": {"shards_pct": -0.4, "text": "Scammed. -40% Shards"}}},
+}
+const EVENT_ORDER := ["comet", "anomaly", "flare", "derelict", "wormhole", "merchant"]
+
+
 # ------------------------------------------------------------------- cards
 const HAND_NAMES := ["High Card", "Pair", "Two Pair", "Three of a Kind", "Straight", "Flush",
 	"Full House", "Four of a Kind", "Straight Flush", "Royal Flush"]

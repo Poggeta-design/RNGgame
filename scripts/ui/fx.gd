@@ -141,3 +141,35 @@ func toast(text: String, color: Color) -> void:
 	tw.tween_interval(3.2)
 	tw.tween_property(p, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(p.queue_free)
+
+
+## Legendary-and-up reveal: a white core flash, two shock rings and light rays.
+func supernova(pos: Vector2, color: Color, strength: float = 1.0) -> void:
+	var n := Control.new()
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	n.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(n)
+	var st := {"k": 0.0}
+	var rays := []
+	for i in 18:
+		rays.append([randf() * TAU, randf_range(0.5, 1.0)])
+	n.draw.connect(func():
+		var k: float = st.k
+		var inv := 1.0 - k
+		var r := 30.0 + k * 820.0 * strength
+		for ray in (rays if inv > 0.05 else []):
+			var a: float = ray[0]
+			var len: float = r * 1.1 * ray[1]
+			var w := 0.025 * inv
+			var pts := PackedVector2Array([pos + Vector2.from_angle(a - w) * 20.0, pos + Vector2.from_angle(a) * len, pos + Vector2.from_angle(a + w) * 20.0])
+			n.draw_colored_polygon(pts, Color(color.lightened(0.5), 0.35 * inv))
+		n.draw_circle(pos, 120.0 * strength * inv, Color(1, 1, 1, 0.55 * inv * inv))
+		n.draw_arc(pos, r, 0, TAU, 128, Color(color.lightened(0.3), inv), 12.0 * inv + 1.0, true)
+		n.draw_arc(pos, r * 0.62, 0, TAU, 128, Color(1, 1, 1, 0.6 * inv), 5.0 * inv + 1.0, true))
+	var tw := create_tween()
+	tw.tween_method(func(v: float):
+		st.k = v
+		n.queue_redraw(), 0.0, 1.0, 1.2).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(n.queue_free)
+	burst(pos, color, int(160 * strength), 950.0 * strength, 1.6)
+	burst(pos, Color.WHITE, 50, 520.0, 1.0)

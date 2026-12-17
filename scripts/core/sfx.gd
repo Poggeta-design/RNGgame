@@ -2,7 +2,7 @@ extends Node
 ## Small pooled sound player for the synth effects in assets/sfx.
 
 const NAMES := ["roll", "coin", "rare", "epic", "legend", "combo", "buy", "deny", "prestige",
-	"card", "hand", "reel", "jackpot", "tick", "unlock"]
+	"card", "hand", "reel", "jackpot", "tick", "unlock", "charge", "nova", "constellation", "event", "warp", "bad"]
 const POOL := 14
 
 var streams := {}

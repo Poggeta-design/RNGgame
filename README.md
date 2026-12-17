@@ -64,3 +64,5 @@ godot --headless --export-release "Windows Desktop" build/Luckforge.exe
 ## Credits
 
 Fonts: Oxanium and Exo 2 (SIL Open Font License), DejaVu Sans. Sound effects are synthesized by `tools/gen_sfx.py`.
+
+Space features: constellations (named modifier combos), star systems chosen on each Ascend, random space events, and a Codex of discoveries.

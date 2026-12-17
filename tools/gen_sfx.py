@@ -98,3 +98,12 @@ save("jackpot", echo(mix([(i * 0.09, tone(note(n), 0.5, "sq", 0.002, 0.25) * 0.5
 save("tick", tone(1400, 0.03, "tri", 0.001, 0.008), 0.35)
 save("unlock", echo(mix([(0, sweep(400, 1600, 0.25, "sine", 0.01, 0.2)), (0.15, tone(note(91), 0.5, "tri", 0.002, 0.25))], 0.8)), 0.6)
 print("ok")
+# --- space update: anticipation, supernova, constellations, events, system jump
+save("charge", mix([(0, sweep(90, 900, 0.9, "tri", 0.6, 2.0) * 0.7), (0, noise(0.9, 0.7, 1.5, 0.05) * 0.5),
+                    (0, sweep(180, 1800, 0.9, "sine", 0.7, 2.0) * 0.3)], 0.95), 0.55)
+save("nova", echo(mix([(0, noise(1.6, 0.002, 0.5, 0.06) * 1.2), (0, sweep(60, 30, 1.2, "sine", 0.002, 0.6) * 1.0)] +
+                      [(0.05 + i * 0.05, tone(note(n), 1.2, "sine", 0.002, 0.5) * 0.35) for i, n in enumerate([84, 88, 91, 96, 100])], 1.9), 0.18, 0.3), 0.85)
+save("constellation", echo(mix([(i * 0.07, tone(note(n), 0.8, "sine", 0.004, 0.35, 0.003)) for i, n in enumerate([79, 86, 91, 95, 98])], 1.3), 0.14, 0.4), 0.6)
+save("event", mix([(0, tone(note(81), 0.3, "sine", 0.002, 0.12)), (0.12, tone(note(88), 0.45, "sine", 0.002, 0.2)), (0, noise(0.3, 0.05, 0.1, 0.1) * 0.15)], 0.7), 0.5)
+save("warp", echo(mix([(0, sweep(1500, 60, 1.4, "tri", 0.05, 0.9) * 0.6), (0, noise(1.5, 0.3, 0.7, 0.04) * 0.7)], 1.6), 0.2, 0.3), 0.7)
+save("bad", mix([(0, tone(note(52), 0.35, "sq", 0.002, 0.15) * 0.4), (0.1, tone(note(47), 0.45, "sq", 0.002, 0.2) * 0.4)], 0.6), 0.5)
