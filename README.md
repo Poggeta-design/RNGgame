@@ -63,4 +63,4 @@ godot --headless --export-release "Windows Desktop" build/Luckforge.exe
 
 ## Credits
 
-Fonts: Orbitron and Exo 2 (SIL Open Font License), DejaVu Sans. Sound effects are synthesized by `tools/gen_sfx.py`.
+Fonts: Oxanium and Exo 2 (SIL Open Font License), DejaVu Sans. Sound effects are synthesized by `tools/gen_sfx.py`.

@@ -166,7 +166,7 @@ func _draw_wheel() -> void:
 		if spin_t >= 1.0 and Game.wheel.last == i:
 			fill = fill.lightened(0.15 + 0.1 * sin(t * 6.0))
 		wheel_ctl.draw_colored_polygon(pts, fill)
-		wheel_ctl.draw_line(c, c + Vector2.from_angle(a0) * r, Color(0.07, 0.08, 0.1, 1.0), 2.0, true)
+		wheel_ctl.draw_line(c, c + Vector2.from_angle(a0) * r, Color(0.03, 0.05, 0.11, 1.0), 2.0, true)
 		# label
 		var mid := a0 + seg / 2.0
 		var lp := c + Vector2.from_angle(mid) * r * 0.64
@@ -185,7 +185,7 @@ func _draw_wheel() -> void:
 		var a := angle + i * seg / 2.0
 		wheel_ctl.draw_circle(c + Vector2.from_angle(a) * (r - 8), 3.5, Color(1, 0.9, 0.6, 0.6 + 0.4 * sin(t * 4.0 + i)))
 	# hub
-	wheel_ctl.draw_circle(c, r * 0.17, Color(0.09, 0.1, 0.12, 1.0))
+	wheel_ctl.draw_circle(c, r * 0.17, Color(0.04, 0.06, 0.13, 1.0))
 	wheel_ctl.draw_arc(c, r * 0.17, 0, TAU, 48, UI.ORANGE, 3.0, true)
 	var hub := "✺"
 	var hf := UI.font("body", 700)

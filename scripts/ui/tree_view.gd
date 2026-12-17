@@ -77,7 +77,7 @@ func setup(m) -> void:
 	v.add_child(info_label)
 	# tooltip
 	tooltip = PanelContainer.new()
-	tooltip.add_theme_stylebox_override("panel", UI.box(Color("1b1e25"), Color(1, 1, 1, 0.1), 6, 1, 0.0, 12.0))
+	tooltip.add_theme_stylebox_override("panel", UI.box(Color("0b1226"), Color(1, 1, 1, 0.1), 6, 1, 0.0, 12.0))
 	tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tooltip.visible = false
 	tooltip.z_index = 10
@@ -177,11 +177,11 @@ func _node_color(nd: Dictionary) -> Color:
 		"combo": return UI.ORANGE
 		"speed", "auto": return UI.CYAN
 		"cards": return UI.RED
-		"slots": return Color("e07d4f")
+		"slots": return Color("ff8a4c")
 		"wheel": return UI.ORANGE
 		"power": return UI.PURPLE
-		"gain": return Color("72c2b0")
-		"unlock": return Color("998ae0")
+		"gain": return Color("7ef0d8")
+		"unlock": return Color("a98bff")
 	return tr.color
 
 
@@ -391,12 +391,12 @@ func _draw_tree() -> void:
 			r *= 1.08
 		match st:
 			"locked", "secret":
-				canvas.draw_circle(p, r, Color(0.09, 0.1, 0.12, 0.95))
+				canvas.draw_circle(p, r, Color(0.04, 0.06, 0.13, 0.95))
 				canvas.draw_arc(p, r, 0, TAU, 40, Color(UI.FAINT, 0.6), 1.5, true)
 				_center_text(fb, p, "?", int(r * 0.9), Color(UI.FAINT, 0.8))
 				continue
 		var glow_a := 0.0
-		var fill := Color(0.09, 0.1, 0.12, 0.97)
+		var fill := Color(0.04, 0.06, 0.13, 0.97)
 		var ring := Color(col, 0.45)
 		var text_col := Color(col, 0.6)
 		match st:
@@ -442,7 +442,7 @@ func _draw_tree() -> void:
 			var fs := int(11 * clampf(zoom, 0.8, 1.4))
 			var w := fb.get_string_size(lt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			var pill := Rect2(p + Vector2(-w / 2.0 - 5, r + 3), Vector2(w + 10, fs + 4))
-			canvas.draw_style_box(UI.box(Color(0.07, 0.08, 0.1, 0.9), Color.TRANSPARENT, 4, 0, 0.0, 0.0), pill)
+			canvas.draw_style_box(UI.box(Color(0.03, 0.05, 0.11, 0.9), Color.TRANSPARENT, 4, 0, 0.0, 0.0), pill)
 			canvas.draw_string(fb, p + Vector2(-w / 2.0, r + fs + 2), lt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(text_col, 0.95))
 	if zoom >= 0.5:
 		_draw_labels(labels)
@@ -454,7 +454,7 @@ func _draw_labels(labels: Array) -> void:
 	for l in labels:
 		var w := f.get_string_size(l[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var r := Rect2(l[0] - Vector2(w / 2.0 + 7, fs * 0.5 + 5), Vector2(w + 14, fs + 10))
-		canvas.draw_style_box(UI.box(Color(0.07, 0.08, 0.1, 0.9), Color.TRANSPARENT, 4, 0, 0.0, 0.0), r)
+		canvas.draw_style_box(UI.box(Color(0.03, 0.05, 0.11, 0.9), Color.TRANSPARENT, 4, 0, 0.0, 0.0), r)
 		canvas.draw_string(f, l[0] + Vector2(-w / 2.0, fs * 0.38), l[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(UI.DIM, 0.9))
 
 

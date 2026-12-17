@@ -109,7 +109,8 @@ func _build_top_bar() -> Control:
 	bar.custom_minimum_size = Vector2(0, 58)
 	var h := UI.hbox(18)
 	bar.add_child(h)
-	var logo := UI.label("Luckforge", 26, UI.TEXT, "title", 700)
+	var logo := UI.label("LUCKFORGE", 26, UI.TEXT, "title", 800)
+	UI.set_glow(logo, UI.MAGENTA, 1.2)
 	logo.custom_minimum_size = Vector2(150, 0)
 	h.add_child(logo)
 	var sep := VSeparator.new()
@@ -120,7 +121,7 @@ func _build_top_bar() -> Control:
 		var g := UI.label(UI.CUR_GLYPH[c], 16, UI.CUR_COLORS[c], "body", 700)
 		b.add_child(g)
 		var col := UI.vbox(-4)
-		var amt := UI.label("0", 20, UI.TEXT, "body", 600)
+		var amt := UI.label("0", 20, UI.TEXT, "title", 700)
 		UI.set_glow(amt, UI.CUR_COLORS[c], 0.35)
 		col.add_child(amt)
 		col.add_child(UI.label(UI.CUR_NAMES[c], 12, UI.DIM, "body", 500))
@@ -138,7 +139,7 @@ func _build_top_bar() -> Control:
 	for pair in [["Luck", UI.GREEN], ["Rolls / sec", UI.CYAN]]:
 		var sv := UI.vbox(-4)
 		sv.alignment = BoxContainer.ALIGNMENT_CENTER
-		var val := UI.label("", 18, UI.TEXT, "body", 600)
+		var val := UI.label("", 18, UI.TEXT, "title", 700)
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		UI.set_glow(val, pair[1], 0.3)
 		sv.add_child(val)
@@ -159,7 +160,7 @@ func _style_nav(b: Button) -> void:
 	n.content_margin_left = 14
 	var h := UI.box(Color(1, 1, 1, 0.04), Color.TRANSPARENT, 4, 0, 0.0, 8.0)
 	h.content_margin_left = 14
-	var on := UI.box(Color(1, 1, 1, 0.06), Color.TRANSPARENT, 0, 0, 0.0, 8.0)
+	var on := UI.box(Color(UI.MAGENTA, 0.1), Color.TRANSPARENT, 0, 0, 0.0, 8.0)
 	on.border_color = UI.MAGENTA
 	on.border_width_left = 3
 	on.content_margin_left = 11
@@ -170,7 +171,7 @@ func _style_nav(b: Button) -> void:
 	b.add_theme_color_override("font_color", UI.DIM)
 	b.add_theme_color_override("font_pressed_color", UI.TEXT)
 	b.add_theme_color_override("font_hover_pressed_color", UI.TEXT)
-	b.add_theme_font_override("font", UI.font("body", 600))
+	b.add_theme_font_override("font", UI.font("title", 600))
 
 
 func _build_nav() -> Control:
@@ -185,7 +186,7 @@ func _build_nav() -> Control:
 	p.add_child(v)
 	var group := ButtonGroup.new()
 	for d in VIEWS:
-		var b := UI.button(d.name.capitalize(), UI.MAGENTA, 16)
+		var b := UI.button(d.name, UI.MAGENTA, 15)
 		_style_nav(b)
 		b.toggle_mode = true
 		b.button_group = group
@@ -237,7 +238,7 @@ func _process(delta: float) -> void:
 	# shake & flash
 	if shake > 0.0:
 		shake = move_toward(shake, 0.0, delta * 30.0)
-		shell.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake * 0.4
+		shell.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake * 0.7
 	else:
 		shell.position = Vector2.ZERO
 	flash = move_toward(flash, 0.0, delta * 2.5)
@@ -457,14 +458,14 @@ func toast(text: String, color: Color) -> void:
 func show_modal(title_text: String, body: String, color: Color, buttons: Array) -> void:
 	close_modal()
 	modal = ColorRect.new()
-	modal.color = Color(0.03, 0.035, 0.045, 0.8)
+	modal.color = Color(0.01, 0.02, 0.05, 0.8)
 	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(modal)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	modal.add_child(center)
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UI.box(Color("181b22"), Color(1, 1, 1, 0.08), 8, 1, 0.0, 28.0))
+	p.add_theme_stylebox_override("panel", UI.box(Color("0a1022"), Color(1, 1, 1, 0.08), 8, 1, 0.0, 28.0))
 	p.custom_minimum_size = Vector2(560, 0)
 	center.add_child(p)
 	var v := UI.vbox(16)

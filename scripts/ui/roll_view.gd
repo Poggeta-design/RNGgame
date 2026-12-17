@@ -135,7 +135,7 @@ func setup(m) -> void:
 	center.custom_minimum_size = Vector2(200, 0)
 	center.clip_contents = true
 	h.add_child(center)
-	tier_label = UI.label("READY", 52, UI.TEXT, "title", 900, true)
+	tier_label = UI.label("READY", 52, UI.TEXT, "title", 800, true)
 	tier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center.add_child(tier_label)
 	gain_label = UI.label("Click the orb or press SPACE", 22, UI.DIM, "title", 700)

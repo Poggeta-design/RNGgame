@@ -34,7 +34,7 @@ func setup(m) -> void:
 		var t := UI.title(L.name.to_upper(), 30, col)
 		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pv.add_child(t)
-		var glyph := UI.label(UI.CUR_GLYPH[L.gain], 48, col, "body", 500)
+		var glyph := UI.label(UI.CUR_GLYPH[L.gain], 64, col, "body", 600, true)
 		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pv.add_child(glyph)
 		var d := UI.label(DESCS[i], 15, UI.TEXT)

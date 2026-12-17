@@ -36,9 +36,9 @@ func float_text(pos: Vector2, text: String, color: Color, size: int = 26, rise: 
 	if live_floats > 40:
 		return
 	live_floats += 1
-	var l := UI.label(text, int(size * 0.85), color, "body", 600)
-	l.add_theme_constant_override("outline_size", 3)
-	l.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.08, 0.9))
+	var l := UI.label(text, size, color, "title", 700)
+	l.add_theme_constant_override("outline_size", 4)
+	l.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.06, 0.9))
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(l)
 	l.reset_size()
@@ -59,25 +59,25 @@ func burst(pos: Vector2, color: Color, amount: int = 30, speed: float = 380.0, l
 	p.position = pos
 	p.one_shot = true
 	p.emitting = false
-	p.amount = clampi(amount / 3, 4, 60)
+	p.amount = clampi(int(amount * 0.7), 6, 140)
 	p.lifetime = life
 	p.explosiveness = 0.95
 	p.texture = dot_tex
 	p.direction = Vector2.UP
 	p.spread = 180.0
-	p.gravity = Vector2(0, 260)
+	p.gravity = Vector2(0, 0)
 	p.initial_velocity_min = speed * 0.35
-	p.initial_velocity_max = speed * 0.6
+	p.initial_velocity_max = speed * 0.9
 	p.damping_min = 40.0
 	p.damping_max = 120.0
 	p.scale_amount_min = 0.15
-	p.scale_amount_max = 0.4
+	p.scale_amount_max = 0.6
 	var ramp := Gradient.new()
-	ramp.set_color(0, Color(color, 0.8))
+	ramp.set_color(0, color.lightened(0.4))
 	ramp.set_color(1, Color(color, 0.0))
 	p.color_ramp = ramp
 	var mat := CanvasItemMaterial.new()
-	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_MIX
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	p.material = mat
 	add_child(p)
 	p.emitting = true
@@ -87,16 +87,17 @@ func burst(pos: Vector2, color: Color, amount: int = 30, speed: float = 380.0, l
 func callout(text: String, sub: String, color: Color, size: int = 64) -> void:
 	for c in callout_box.get_children():
 		c.queue_free()
-	var l := UI.label(text, int(size * 0.6), color, "title", 700)
+	var l := UI.label(text, int(size * 0.85), color, "title", 800)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_constant_override("outline_size", 4)
-	l.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.08, 0.9))
+	UI.set_glow(l, color, 1.4)
+	l.add_theme_constant_override("outline_size", 5)
+	l.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.06, 0.9))
 	callout_box.add_child(l)
 	if sub != "":
-		var s := UI.label(sub, int(size * 0.26), UI.TEXT, "body", 500)
+		var s := UI.label(sub, int(size * 0.3), UI.TEXT, "title", 600)
 		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		s.add_theme_constant_override("outline_size", 3)
-		s.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.08, 0.9))
+		s.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.06, 0.9))
 		callout_box.add_child(s)
 	callout_box.reset_size()
 	await get_tree().process_frame
@@ -104,10 +105,10 @@ func callout(text: String, sub: String, color: Color, size: int = 64) -> void:
 	callout_box.pivot_offset = callout_box.size / 2.0
 	callout_box.position = Vector2(size_x() / 2.0, get_viewport_rect().size.y * 0.42) - callout_box.size / 2.0
 	callout_box.modulate.a = 1.0
-	callout_box.scale = Vector2(0.9, 0.9)
+	callout_box.scale = Vector2(0.6, 0.6)
 	callout_box.rotation = 0.0
 	var tw := create_tween()
-	tw.tween_property(callout_box, "scale", Vector2(1.0, 1.0), 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(callout_box, "scale", Vector2(1.06, 1.06), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(callout_box, "scale", Vector2.ONE, 0.1)
 	tw.tween_interval(0.9)
 	tw.tween_property(callout_box, "modulate:a", 0.0, 0.45)
@@ -120,7 +121,7 @@ func size_x() -> float:
 func toast(text: String, color: Color) -> void:
 	var p := PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ts := UI.box(Color("1b1e25"), Color.TRANSPARENT, 4, 0, 0.0, 10.0)
+	var ts := UI.box(Color(0.03, 0.06, 0.14, 0.92), Color.TRANSPARENT, 4, 0, 0.0, 10.0)
 	ts.border_color = color
 	ts.border_width_left = 3
 	ts.content_margin_left = 14

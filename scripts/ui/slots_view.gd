@@ -50,7 +50,7 @@ class Reel extends Control:
 		var sym: Dictionary = Data.SLOT_SYMBOLS[shown]
 		var col: Color = sym.color
 		var border := col if win else Color(UI.GOLD, 0.4)
-		draw_style_box(UI.box(Color("191c23"), border if win else Color(1, 1, 1, 0.08), 8, 2 if win else 1, 0.0, 0.0), r)
+		draw_style_box(UI.box(Color("0a1022"), border if win else Color(1, 1, 1, 0.08), 8, 2 if win else 1, 0.0, 0.0), r)
 		var titled: bool = sym.id == "seven" or sym.id == "bar"
 		var f := UI.font("title", 900) if titled else UI.font("body", 700)
 		var fs := 54 if sym.id == "bar" else 96
