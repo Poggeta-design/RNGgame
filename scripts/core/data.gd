@@ -23,8 +23,8 @@ const TIERS := [
 ## magnitude to push the odds toward the top tiers.
 const TIER_A := 0.5
 const TIER_B := 0.15
-## log10 of the coin value multiplier per tier (x4 per tier).
-const TIER_VALUE_STEP := 0.6020599913279624
+## log10 of the coin value multiplier per tier (x3 per tier).
+const TIER_VALUE_STEP := 0.47712125471966244
 
 
 static func tier_color(i: int, t: float = 0.0) -> Color:
@@ -68,7 +68,7 @@ const MODS := {
 const MOD_ORDER := ["clover", "golden", "second", "firedice", "echo", "chain", "magnet", "inferno",
 	"fourleaf", "battery", "midas", "overgrowth", "phoenix", "wild", "surge", "jackpot", "starfall", "singularity"]
 const BATTERY_NEED := 25
-const MAX_CHANCE := 0.95
+const MAX_CHANCE := 0.75
 
 const COMBO_NAMES := {2: "DOUBLE", 3: "TRIPLE", 4: "QUAD", 5: "PENTA", 6: "HEXA", 7: "MEGA", 8: "ULTRA",
 	10: "HYPER", 12: "GODLIKE", 15: "IMPOSSIBLE", 20: "BEYOND"}
@@ -166,7 +166,7 @@ static func fx_text(key: String, v: float) -> String:
 		"combo": return "x%s combo bonus" % _num(v)
 		"streak_cap": return "+%s max streak" % _num(v)
 		"offline": return "+%s%% offline earnings" % _num(v * 100.0)
-		"autobuy": return "Unlock Auto-Buy for the upgrade tree"
+		"autobuy": return "Unlock Auto-Buy: 1 small upgrade per second, never spending over 10% of what you hold"
 		"fortune": return "x%s Fortune gain" % _num(v)
 		"fate": return "x%s Fate gain" % _num(v)
 		"destiny": return "x%s Destiny gain" % _num(v)
@@ -234,6 +234,9 @@ static func _n(tree: String, id: String, name: String, branch: String, parent: S
 	var pos := Vector2.ZERO
 	if growth <= 0.0:
 		growth = _auto_growth(fx, tree)
+	# deep main-tree nodes are a long-term goal, not something one run buys out
+	if tree == "main" and depth > 3:
+		cost += pow(depth - 3, 2.0) * 2.5
 	if depth > 0:
 		var r := depth * float(t.spacing)
 		pos = Vector2.from_angle(angle + lane * 82.0 / r) * r
@@ -253,16 +256,16 @@ static func _auto_growth(fx: Dictionary, tree: String) -> float:
 		match k:
 			"coin", "start": e += N.log10(v)
 			"luck": e += 2.6 * N.log10(v)
-			"chance": e += 0.6 * N.log10(v)
-			"combo": e += 0.5 * N.log10(v)
+			"chance": e += 1.0 * N.log10(v)
+			"combo": e += 0.75 * N.log10(v)
 			"shard": e += 0.7 * N.log10(v)
-			"power": e += 0.25 * v
+			"power": e += 0.5 * v
 			"fortune", "fate", "destiny": e += N.log10(v)
 			"hand_mult", "slot_mult", "wheel_power": e += 0.5 * N.log10(v)
 			_:
 				if k.begins_with("chance:"):
-					e += 0.3 * N.log10(v)
-	var K: float = {"main": 0.09, "fortune": 0.12, "fate": 0.15, "destiny": 0.2}[tree]
+					e += 0.6 * N.log10(v)
+	var K: float = {"main": 0.09, "fortune": 0.06, "fate": 0.06, "destiny": 0.08}[tree]
 	return maxf(1.6, pow(10.0, absf(e) / K))
 
 
@@ -286,11 +289,11 @@ static func _build_nodes() -> void:
 	# odds
 	_n(M, "o1", "Four Leaves", "odds", "origin", 1, 0, 1.7, 0.0, 10, {"luck": 1.02})
 	_n(M, "o2", "Rabbit's Foot", "odds", "o1", 2, 0, 3.2, 0.0, 10, {"luck": 1.025})
-	_n(M, "o3", "Horseshoe", "odds", "o1", 2, 1, 4.0, 0.0, 10, {"chance": 1.05})
+	_n(M, "o3", "Horseshoe", "odds", "o1", 2, 1, 4.0, 0.0, 10, {"chance": 1.025})
 	_n(M, "o4", "Loaded Dice", "odds", "o2", 3, 0, 6.0, 0.0, 10, {"luck": 1.03})
-	_n(M, "o5", "Wishbone", "odds", "o2", 3, -1, 6.5, 0.0, 10, {"chance": 1.08})
+	_n(M, "o5", "Wishbone", "odds", "o2", 3, -1, 6.5, 0.0, 10, {"chance": 1.04})
 	_n(M, "o6", "Fate's Favor", "odds", "o4", 4, 0, 10.0, 0.0, 10, {"luck": 1.04})
-	_n(M, "o7", "Rainbow's End", "odds", "o4", 4, 1, 9.0, 1.0, 1, {"unlock:fourleaf": 1.0}, "notable")
+	_n(M, "o7", "Rainbow's End", "odds", "o4", 4, 1, 12.0, 1.0, 1, {"unlock:fourleaf": 1.0}, "notable")
 	_n(M, "o8", "Probability Engine", "odds", "o6", 5, 0, 15.0, 0.0, 10, {"luck": 1.05})
 	_n(M, "o9", "GLASS CANNON", "odds", "o6", 5, -1, 13.0, 1.0, 1, {"chance": 0.5, "power": 3.0}, "keystone")
 	_n(M, "o10", "Quantum Luck", "odds", "o8", 6, 0, 24.0, 0.0, 10, {"luck": 1.06})
@@ -302,24 +305,24 @@ static func _build_nodes() -> void:
 	_n(M, "m4", "Second Chance", "mods", "m1", 2, -1, 3.5, 1.0, 1, {"unlock:second": 1.0}, "notable")
 	_n(M, "m5", "Fire Dice", "mods", "m2", 3, 0, 4.5, 1.0, 1, {"unlock:firedice": 1.0}, "notable")
 	_n(M, "m6", "Midas Lessons", "mods", "m3", 3, 1.2, 4.0, 0.0, 8, {"chance:golden": 1.15})
-	_n(M, "m7", "Echo Chamber", "mods", "m4", 3, -1.2, 5.5, 1.0, 1, {"unlock:echo": 1.0}, "notable")
-	_n(M, "m8", "Chain Spark", "mods", "m5", 4, 0, 7.0, 1.0, 1, {"unlock:chain": 1.0}, "notable")
-	_n(M, "m9", "Midas", "mods", "m6", 4, 1.6, 9.0, 1.0, 1, {"unlock:midas": 1.0}, "notable")
-	_n(M, "m10", "Inferno", "mods", "m5", 4, -0.8, 8.0, 1.0, 1, {"unlock:inferno": 1.0}, "notable")
+	_n(M, "m7", "Echo Chamber", "mods", "m4", 3, -1.2, 8.0, 1.0, 1, {"unlock:echo": 1.0}, "notable")
+	_n(M, "m8", "Chain Spark", "mods", "m5", 4, 0, 10.0, 1.0, 1, {"unlock:chain": 1.0}, "notable")
+	_n(M, "m9", "Midas", "mods", "m6", 4, 1.6, 13.0, 1.0, 1, {"unlock:midas": 1.0}, "notable")
+	_n(M, "m10", "Inferno", "mods", "m5", 4, -0.8, 11.0, 1.0, 1, {"unlock:inferno": 1.0}, "notable")
 	_n(M, "m11", "Reverb", "mods", "m7", 4, -1.9, 7.5, 0.0, 8, {"chance:echo": 1.2})
-	_n(M, "m12", "Modifier Mastery", "mods", "m8", 5, 0, 11.0, 0.0, 20, {"power": 0.1})
-	_n(M, "m13", "Jackpot", "mods", "m9", 5, 1.6, 14.0, 1.0, 1, {"unlock:jackpot": 1.0}, "notable")
-	_n(M, "m14", "Overclock", "mods", "m12", 6, 0, 18.0, 0.0, 15, {"chance": 1.1})
-	_n(M, "m15", "Phoenix", "mods", "m12", 6, -1.2, 16.0, 1.0, 1, {"unlock:phoenix": 1.0}, "notable")
-	_n(M, "m16", "Arcane Surge", "mods", "m14", 7, 0, 26.0, 1.0, 1, {"unlock:surge": 1.0}, "notable", "", {"best_combo": 5})
+	_n(M, "m12", "Modifier Mastery", "mods", "m8", 5, 0, 11.0, 0.0, 20, {"power": 0.05})
+	_n(M, "m13", "Jackpot", "mods", "m9", 5, 1.6, 20.0, 1.0, 1, {"unlock:jackpot": 1.0}, "notable")
+	_n(M, "m14", "Overclock", "mods", "m12", 6, 0, 18.0, 0.0, 15, {"chance": 1.05})
+	_n(M, "m15", "Phoenix", "mods", "m12", 6, -1.2, 22.0, 1.0, 1, {"unlock:phoenix": 1.0}, "notable")
+	_n(M, "m16", "Arcane Surge", "mods", "m14", 7, 0, 32.0, 1.0, 1, {"unlock:surge": 1.0}, "notable", "", {"best_combo": 5})
 	_n(M, "m17", "Inferno Core", "mods", "m10", 5, -1.0, 12.0, 0.0, 8, {"chance:inferno": 1.2})
 	# combos
 	_n(M, "c1", "Combo Theory", "combo", "origin", 1, 0, 2.0, 0.0, 10, {"combo": 1.2})
-	_n(M, "c2", "Wild Card", "combo", "c1", 2, 0, 4.0, 1.0, 1, {"unlock:wild": 1.0}, "notable")
-	_n(M, "c3", "Battery", "combo", "c1", 2, 1, 3.8, 1.0, 1, {"unlock:battery": 1.0}, "notable")
+	_n(M, "c2", "Wild Card", "combo", "c1", 2, 0, 7.0, 1.0, 1, {"unlock:wild": 1.0}, "notable")
+	_n(M, "c3", "Battery", "combo", "c1", 2, 1, 6.0, 1.0, 1, {"unlock:battery": 1.0}, "notable")
 	_n(M, "c4", "Synergy", "combo", "c2", 3, 0, 6.0, 0.0, 15, {"combo": 1.3})
-	_n(M, "c5", "Capacitor", "combo", "c3", 3, 1.2, 5.5, 0.0, 10, {"power": 0.05})
-	_n(M, "c6", "Overgrowth", "combo", "c2", 3, -1.2, 6.5, 1.0, 1, {"unlock:overgrowth": 1.0}, "notable")
+	_n(M, "c5", "Capacitor", "combo", "c3", 3, 1.2, 5.5, 0.0, 10, {"power": 0.025})
+	_n(M, "c6", "Overgrowth", "combo", "c2", 3, -1.2, 9.0, 1.0, 1, {"unlock:overgrowth": 1.0}, "notable")
 	_n(M, "c7", "Combo Breaker", "combo", "c4", 4, 0, 9.0, 0.0, 15, {"combo": 1.5})
 	_n(M, "c8", "MOMENTUM", "combo", "c6", 4, -1.4, 10.0, 1.0, 1, {"streak_cap": 50.0, "combo": 0.5}, "keystone")
 	_n(M, "c9", "Chain Reaction", "combo", "c7", 5, 0, 12.0, 0.0, 8, {"chance:chain": 1.25})
@@ -327,22 +330,22 @@ static func _build_nodes() -> void:
 	_n(M, "c11", "Pandemonium", "combo", "c9", 6, 0, 24.0, 0.0, 10, {"combo": 3.0}, "small", "", {"best_combo": 6})
 	# speed / automation
 	_n(M, "a1", "Auto-Roller", "speed", "origin", 1, 0, 2.0, 1.0, 1, {"auto": 1.0, "speed": 0.5}, "notable")
-	_n(M, "a2", "Greased Gears", "speed", "a1", 2, 0, 3.0, 2.4, 12, {"speed": 0.25})
+	_n(M, "a2", "Greased Gears", "speed", "a1", 2, 0, 3.0, 5.0, 12, {"speed": 0.25})
 	_n(M, "a3", "Patience", "speed", "a1", 2, 1, 4.0, 4.0, 5, {"offline": 0.05})
-	_n(M, "a4", "Turbo", "speed", "a2", 3, 0, 5.5, 3.0, 12, {"speed": 0.5})
-	_n(M, "a5", "Auto-Buyer", "speed", "a2", 3, -1, 6.0, 1.0, 1, {"autobuy": 1.0}, "notable")
-	_n(M, "a6", "Overdrive", "speed", "a4", 4, 0, 9.0, 4.0, 10, {"speed": 1.0})
+	_n(M, "a4", "Turbo", "speed", "a2", 3, 0, 5.5, 8.0, 12, {"speed": 0.5})
+	_n(M, "a5", "Auto-Buyer", "speed", "a2", 3, -1, 11.0, 1.0, 1, {"autobuy": 1.0}, "notable")
+	_n(M, "a6", "Overdrive", "speed", "a4", 4, 0, 9.0, 15.0, 10, {"speed": 1.0})
 	_n(M, "a7", "Night Shift", "speed", "a3", 4, 1.4, 10.0, 10.0, 5, {"offline": 0.1})
-	_n(M, "a8", "Hyperthreading", "speed", "a6", 5, 0, 14.0, 8.0, 10, {"speed": 2.0})
-	_n(M, "a9", "Time Dilation", "speed", "a8", 6, 0, 22.0, 40.0, 8, {"speed": 4.0})
+	_n(M, "a8", "Hyperthreading", "speed", "a6", 5, 0, 14.0, 40.0, 10, {"speed": 2.0})
+	_n(M, "a9", "Time Dilation", "speed", "a8", 6, 0, 22.0, 300.0, 8, {"speed": 4.0})
 	# shards
 	_n(M, "h1", "Shard Sense", "shard", "origin", 1, 0, 2.4, 0.0, 10, {"shard": 1.5})
 	_n(M, "h2", "Crystal Lens", "shard", "h1", 2, 0, 1.0, 0.0, 10, {"luck": 1.02}, "small", "shards")
-	_n(M, "h3", "Shard Magnet", "shard", "h1", 2, 1, 1.3, 1.0, 1, {"unlock:magnet": 1.0}, "notable", "shards")
+	_n(M, "h3", "Shard Magnet", "shard", "h1", 2, 1, 2.5, 1.0, 1, {"unlock:magnet": 1.0}, "notable", "shards")
 	_n(M, "h4", "Prism", "shard", "h1", 2, -1, 1.5, 0.0, 10, {"coin": 2.0}, "small", "shards")
-	_n(M, "h5", "Resonant Crystal", "shard", "h2", 3, 0, 2.5, 0.0, 10, {"power": 0.1}, "small", "shards")
+	_n(M, "h5", "Resonant Crystal", "shard", "h2", 3, 0, 2.5, 0.0, 10, {"power": 0.05}, "small", "shards")
 	_n(M, "h6", "Geode", "shard", "h3", 3, 1.2, 2.5, 0.0, 10, {"shard": 2.0}, "small", "shards")
-	_n(M, "h7", "Facets", "shard", "h4", 3, -1.2, 3.0, 0.0, 10, {"chance": 1.06}, "small", "shards")
+	_n(M, "h7", "Facets", "shard", "h4", 3, -1.2, 3.0, 0.0, 10, {"chance": 1.03}, "small", "shards")
 	_n(M, "h8", "Crystal Heart", "shard", "h5", 4, 0, 4.0, 0.0, 10, {"coin": 3.0}, "small", "shards")
 	_n(M, "h9", "Amplifier", "shard", "h6", 4, 1.4, 4.5, 0.0, 10, {"combo": 1.5}, "small", "shards")
 	_n(M, "h10", "Shard Storm", "shard", "h8", 5, 0, 6.0, 0.0, 10, {"shard": 3.0}, "small", "shards")
@@ -357,10 +360,10 @@ static func _build_nodes() -> void:
 	_n(F, "fo1", "Blessed", "odds", "f0", 1, 0, 0.3, 0.0, 8, {"luck": 1.05})
 	_n(F, "fo2", "Charmed Life", "odds", "fo1", 2, 0, 1.0, 0.0, 8, {"luck": 1.08})
 	_n(F, "fo3", "Chosen One", "odds", "fo2", 3, 0, 2.0, 0.0, 5, {"luck": 1.12}, "notable")
-	_n(F, "fo4", "Fever Dream", "odds", "fo1", 2, 1, 1.0, 0.0, 10, {"chance": 1.1})
+	_n(F, "fo4", "Fever Dream", "odds", "fo1", 2, 1, 1.0, 0.0, 10, {"chance": 1.05})
 	_n(F, "fu1", "Starfall", "unlock", "f0", 1, 0, 0.5, 1.0, 1, {"unlock:starfall": 1.0}, "notable")
 	_n(F, "fu2", "Singularity", "unlock", "fu1", 2, 0, 1.5, 1.0, 1, {"unlock:singularity": 1.0}, "notable")
-	_n(F, "fu3", "Deep Pockets", "unlock", "fu1", 2, 1, 0.8, 0.0, 10, {"power": 0.25})
+	_n(F, "fu3", "Deep Pockets", "unlock", "fu1", 2, 1, 0.8, 0.0, 10, {"power": 0.125})
 	_n(F, "fu4", "Cosmic Insight", "unlock", "fu2", 3, 0, 2.0, 0.0, 5, {"chance:starfall": 1.3})
 	_n(F, "fc1", "The Deck", "cards", "f0", 1, 0, 0.2, 1.0, 1, {"cards": 1.0}, "notable")
 	_n(F, "fc2", "Quick Shuffle", "cards", "fc1", 2, 0, 0.6, 2.5, 8, {"card_speed": 4.0})
@@ -368,10 +371,10 @@ static func _build_nodes() -> void:
 	_n(F, "fc4", "Card Shark", "cards", "fc2", 3, 0, 1.5, 3.0, 6, {"hand_dur": 15.0})
 	_n(F, "fc5", "Dealer's Choice", "cards", "fc2", 3, -1, 1.2, 1.0, 1, {"cards_auto": 1.0}, "notable")
 	_n(F, "fc6", "Royal Treatment", "cards", "fc4", 4, 0, 3.0, 0.0, 10, {"hand_mult": 3.0})
-	_n(F, "fa1", "Muscle Memory", "auto", "f0", 1, 0, 0.3, 2.5, 5, {"auto": 1.0, "speed": 1.0})
-	_n(F, "fa2", "Autobuy Protocol", "auto", "fa1", 2, 0, 0.6, 1.0, 1, {"autobuy": 1.0}, "notable")
+	_n(F, "fa1", "Muscle Memory", "auto", "f0", 1, 0, 0.3, 6.0, 5, {"auto": 1.0, "speed": 1.0})
+	_n(F, "fa2", "Autobuy Protocol", "auto", "fa1", 2, 0, 2.0, 1.0, 1, {"autobuy": 1.0}, "notable")
 	_n(F, "fa3", "Sleepwalker", "auto", "fa1", 2, -1, 1.0, 4.0, 3, {"offline": 0.25})
-	_n(F, "fa4", "Hyperdrive", "auto", "fa2", 3, 0, 2.0, 4.0, 10, {"speed": 3.0})
+	_n(F, "fa4", "Hyperdrive", "auto", "fa2", 3, 0, 2.0, 12.0, 10, {"speed": 3.0})
 	_n(F, "fa5", "Auto Cash Out", "auto", "fa4", 4, 0, 3.0, 1.0, 1, {"autoprestige": 1.0}, "notable")
 
 	var T := "fate"
@@ -383,10 +386,10 @@ static func _build_nodes() -> void:
 	_n(T, "tl1", "Destined", "odds", "t0", 1, 0, 0.4, 0.0, 6, {"luck": 1.3})
 	_n(T, "tl2", "Prophecy", "odds", "tl1", 2, 0, 0.8, 0.0, 10, {"fortune": 2.0})
 	_n(T, "tl3", "Omen", "odds", "tl2", 3, 0, 2.0, 0.0, 4, {"luck": 1.45}, "notable")
-	_n(T, "tm1", "Fateweaver", "power", "t0", 1, 0, 0.4, 0.0, 10, {"power": 0.5})
+	_n(T, "tm1", "Fateweaver", "power", "t0", 1, 0, 0.4, 0.0, 10, {"power": 0.25})
 	_n(T, "tm2", "Woven Combos", "power", "tm1", 2, 0, 0.9, 0.0, 10, {"combo": 3.0})
-	_n(T, "tm3", "Destiny's Chain", "power", "tm2", 3, 0, 1.8, 0.0, 10, {"chance": 1.2})
-	_n(T, "tm4", "Fate's Engine", "power", "tm1", 2, -1, 0.5, 3.0, 10, {"speed": 5.0})
+	_n(T, "tm3", "Destiny's Chain", "power", "tm2", 3, 0, 1.8, 0.0, 10, {"chance": 1.1})
+	_n(T, "tm4", "Fate's Engine", "power", "tm1", 2, -1, 0.5, 10.0, 10, {"speed": 5.0})
 	_n(T, "tk1", "Card Fate", "cards", "t0", 1, 0, 0.4, 0.0, 10, {"hand_mult": 2.0})
 	_n(T, "tk2", "Eternal Hands", "cards", "tk1", 2, 0, 1.0, 4.0, 4, {"hand_dur": 30.0})
 	_n(T, "tk3", "Old Habits", "cards", "tk1", 2, 1, 0.6, 1.0, 1, {"cards": 1.0, "cards_auto": 1.0, "autobuy": 1.0, "auto": 1.0}, "notable")
@@ -402,5 +405,5 @@ static func _build_nodes() -> void:
 	_n(D, "dg1", "Fate Multiplier", "gain", "d0", 1, 0, 0.4, 0.0, 10, {"fate": 2.0})
 	_n(D, "dg2", "Fortune Engine", "gain", "dg1", 2, 0, 0.9, 0.0, 10, {"fortune": 5.0})
 	_n(D, "dg3", "Eternal Machines", "gain", "dg1", 2, 1, 0.6, 1.0, 1, {"slots": 1.0, "cards": 1.0, "cards_auto": 1.0, "autobuy": 1.0, "auto": 1.0, "autoprestige": 1.0}, "notable")
-	_n(D, "dp1", "Absolute Power", "power", "d0", 1, 0, 0.5, 0.0, 10, {"power": 1.0})
+	_n(D, "dp1", "Absolute Power", "power", "d0", 1, 0, 0.5, 0.0, 10, {"power": 0.5})
 	_n(D, "dp2", "Combo God", "power", "dp1", 2, 0, 1.2, 0.0, 10, {"combo": 10.0})

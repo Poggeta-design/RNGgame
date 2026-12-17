@@ -83,10 +83,14 @@ func try_prestige(milestones: Dictionary, t: float) -> void:
 		var gain: float = g.prestige_gain(layer)
 		var have: float = g.cur[g.LAYERS[layer].gain]
 		var ok := false
-		if N.is_zero(have):
+		if layer > 0 and gain < 1.0:
+			ok = false  # wait for at least 10 of the higher currency
+		elif N.is_zero(have):
 			ok = true
 		elif gain >= have + N.log10(2.0):
 			ok = true
+		elif layer == 0 and g.run.time > 600.0 and gain >= have - 0.5:
+			ok = true  # a patient player cashes out after a while even for smaller gains
 		if ok:
 			var key := "layer_%d_%d" % [layer, g.life.prestiges[layer]]
 			if not milestones.has(key):

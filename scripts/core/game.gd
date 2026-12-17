@@ -19,8 +19,8 @@ const MAX_VISIBLE_RPS := 20.0
 ## Prestige layers: requirement (log10 of the source amount) and divisor.
 const LAYERS := [
 	{"name": "Cash Out", "gain": "fortune", "src": "run_coins", "req": 10.0, "div": 5.0, "color": Color("b74dff")},
-	{"name": "Ascend", "gain": "fate", "src": "asc_fortune", "req": 8.0, "div": 3.0, "color": Color("3fd8ff")},
-	{"name": "Transcend", "gain": "destiny", "src": "trn_fate", "req": 6.0, "div": 3.0, "color": Color("ffb02e")},
+	{"name": "Ascend", "gain": "fate", "src": "asc_fortune", "req": 1.5, "div": 2.0, "color": Color("3fd8ff")},
+	{"name": "Transcend", "gain": "destiny", "src": "trn_fate", "req": 1.0, "div": 2.0, "color": Color("ffb02e")},
 ]
 
 var rng := RandomNumberGenerator.new()
@@ -104,11 +104,11 @@ func recompute() -> void:
 			else:
 				s[k] = s.get(k, 0.0) + v * lv
 	# passive bonuses from prestige currencies (unspent)
-	s.coin += 0.5 * N.log1p_k(cur.fortune, 0.1)
+	s.coin += 0.5 * N.log1p_k(cur.fortune, 0.05)
 	s.coin += 0.5 * N.log1p_k(cur.fate, 1.0)
 	s.coin += 0.5 * N.log1p_k(cur.destiny, 10.0)
-	s.fortune += 0.5 * N.log1p_k(cur.fate, 0.2)
-	s.fate += 0.5 * N.log1p_k(cur.destiny, 0.2)
+	s.fortune += 0.3 * N.log1p_k(cur.fate, 0.2)
+	s.fate += 0.3 * N.log1p_k(cur.destiny, 0.2)
 	s.luck += N.log10(1.0 + 0.1 * N.log1p_k(cur.destiny, 1.0))
 	# wheel stacks (reset every run)
 	var wp := N.val(s.wheel_power)
@@ -282,7 +282,7 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 				count += 5
 	var combo := 0.0
 	if count >= 2:
-		combo = N.log10(1.0 + 0.5 * pow(count - 1, 2.0)) + stat("combo") + buff_sum("combo")
+		combo = N.log10(1.0 + 0.25 * pow(count - 1, 2.0)) + stat("combo") + buff_sum("combo")
 		combo = maxf(combo, 0.0)
 	# synergies
 	var tag_count := {}
@@ -294,12 +294,12 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 	for tag in tag_count:
 		var n: int = tag_count[tag]
 		if n >= 2:
-			var sm := 2.0 if n == 2 else 5.0 * (n - 2)
+			var sm := 1.5 if n == 2 else 3.0 * (n - 2)
 			syn += N.log10(sm)
 			synergies.append({"name": Data.SYNERGY_NAMES[tag], "tag": tag, "mult": sm})
 	if tag_count.size() >= 4:
-		syn += N.log10(10.0)
-		synergies.append({"name": "PRISM", "tag": "", "mult": 10.0})
+		syn += N.log10(5.0)
+		synergies.append({"name": "PRISM", "tag": "", "mult": 5.0})
 	# streak
 	if fired.size() > 0:
 		streak += 1 + streak_add
@@ -315,7 +315,8 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 			base += N.log10(8.0)
 	var coins := N.ZERO
 	if not N.is_zero(base):
-		coins = base + stat("coin") + mult + combo + syn + N.log10(streak_mult) + buff_sum("coin") + bonus_log
+		var boost: float = stat("coin") + mult + combo + syn + N.log10(streak_mult) + buff_sum("coin") + bonus_log
+		coins = base + coin_softcap(boost)
 	var shards := N.ZERO
 	if tier >= 2:
 		shards = 1.5 * N.log10(tier - 1.0) + stat("shard") + shard_mult
@@ -349,6 +350,16 @@ func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
 	}
 	rolled.emit(result)
 	return result
+
+
+## Coin multipliers past x1e12 are weakened, and again past x1e30, so the
+## upgrade trees grow steadily instead of snowballing.
+static func coin_softcap(m: float) -> float:
+	if m > 12.0:
+		m = 12.0 + (m - 12.0) * 0.6
+	if m > 30.0:
+		m = 30.0 + (m - 30.0) * 0.4
+	return m
 
 
 func gain(c: String, amount: float) -> void:
@@ -421,9 +432,9 @@ func tick(delta: float) -> void:
 	# autobuy
 	if stat("autobuy") > 0.0 and settings.autobuy:
 		autobuy_acc += delta
-		if autobuy_acc >= 0.25:
+		if autobuy_acc >= 1.0:
 			autobuy_acc = 0.0
-			autobuy(3)
+			autobuy(1)
 	# auto prestige
 	if stat("autoprestige") > 0.0 and settings.autoprestige:
 		var g := prestige_gain(0)
@@ -499,9 +510,11 @@ func autobuy(max_buys: int) -> void:
 		var best_cost := 1.0e300
 		for id in Data.nodes():
 			var nd: Dictionary = Data.nodes()[id]
-			if nd.tree != "main" or nd.kind == "keystone":
+			# Auto-Buy only handles small stat nodes, never unlocks or keystones,
+			# and never spends more than a tenth of what you hold on one level.
+			if nd.tree != "main" or nd.kind != "small":
 				continue
-			if can_buy(id):
+			if can_buy(id) and node_cost(id) <= cur[nd.cur] - 1.0:
 				# compare costs relative to what the currency holds
 				var rel: float = node_cost(id) - cur[nd.cur]
 				if rel < best_cost:
@@ -537,9 +550,20 @@ func prestige_gain(layer: int) -> float:
 	if src < L.req:
 		return N.ZERO
 	var g: float = (src - L.req) / L.div + stat(L.gain)
+	g = softcap(g)
 	if g < 6.0:
 		var v := floorf(pow(10.0, g) + 1.0e-6)
 		return N.of(maxf(v, 1.0))
+	return g
+
+
+## Prestige gains past 1000 (and again past 1e9) grow at half speed, so
+## stacking resets can't snowball out of control.
+static func softcap(g: float) -> float:
+	if g > 3.0:
+		g = 3.0 + (g - 3.0) * 0.5
+	if g > 6.0:
+		g = 6.0 + (g - 6.0) * 0.5
 	return g
 
 
