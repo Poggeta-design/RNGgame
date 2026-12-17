@@ -254,7 +254,7 @@ func _show_result(r: Dictionary) -> void:
 		if mod_chips.has(id):
 			var chip: PanelContainer = mod_chips[id].chip
 			var c: Color = mod_chips[id].col
-			chip.add_theme_stylebox_override("panel", UI.box(Color(c, 0.45), c, 8, 2, 12.0, 6.0))
+			chip.add_theme_stylebox_override("panel", UI.box(Color(c, 0.22), c, 8, 2, 12.0, 6.0))
 			chip.pivot_offset = chip.size / 2.0
 			chip.scale = Vector2(1.12, 1.12)
 			var tw := chip.create_tween()
