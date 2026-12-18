@@ -1368,7 +1368,7 @@ func ascend_unlocked() -> bool:
 
 
 func starlight_total() -> float:
-	if N.is_zero(life.embers) or life.embers < ASCEND_REQ:
+	if N.is_zero(life.embers) or life.embers < ASCEND_REQ - 0.5:
 		return N.ZERO
 	return _floor_log(ASC_BASE + (life.embers - ASCEND_REQ) / ASC_DIV)
 
