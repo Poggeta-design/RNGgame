@@ -1,486 +1,789 @@
 extends Node
-## Game state and rules. No UI code lives here, so the same logic runs in
-## the game and in the headless balance simulator (tools/sim.gd).
+## Luckforge 2.0 rules and state. No UI code lives here, so the same logic runs
+## in the game and in the headless balance simulator (tools/sim.gd).
 
 signal rolled(result: Dictionary)
 signal changed
-signal notify(text: String, color: Color)
-signal prestiged(layer: int)
-signal hand_dealt
-signal hand_resolved(result: Dictionary)
-signal slot_spun(result: Dictionary)
-signal wheel_spun(result: Dictionary)
-signal bought(node_id: String)
-signal event_changed
-signal item_dropped(item: Dictionary)
-signal system_choice
-signal constellation(ids: Array, first: Array)
+signal notify(text: String, color: Color, icon: String)
+signal draft_ready
+signal capsule_opened(result: Dictionary)
+signal prestiged(kind: String)
+signal omen_changed
+signal star_spawned
+signal feat_unlocked(id: String)
+signal discovered(tier: int, mut: int)
+signal board_changed
 
-const SAVE_PATH := "user://save.json"
-## Bumped to 2 with the rebalance: older saves are discarded so everyone starts fresh.
-const SAVE_VERSION := 2
-const UI_GOLD := Color("ffc65c")
-const UI_GREEN := Color("7ef0b0")
-const UI_PURPLE := Color("a98bff")
-const UI_CYAN := Color("6fe3ff")
-const MAX_VISIBLE_RPS := 20.0
-
-## Prestige layers: requirement (log10 of the source amount) and divisor.
-const LAYERS := [
-	{"name": "Cash Out", "gain": "fortune", "src": "run_coins", "req": 10.0, "div": 5.0, "color": Color("a98bff")},
-	{"name": "Ascend", "gain": "fate", "src": "asc_fortune", "req": 1.5, "div": 2.0, "color": Color("6fe3ff")},
-	{"name": "Transcend", "gain": "destiny", "src": "trn_fate", "req": 1.0, "div": 2.0, "color": Color("ffc65c")},
-]
+const SAVE_PATH := "user://luckforge2.save"
+const BACKUP_PATH := "user://luckforge2.bak"
+const OLD_SAVES := ["user://save.json"]
+const SAVE_VERSION := 1
+const MAX_VISIBLE_RPS := 12.0
+const BASE_CD := 0.55
+const REFORGE_REQ := 10.0
+const REF_BASE := 0.5
+const REF_DIV := 5.5
+const ASC_DIV := 2.0
+const ASC_BASE := 0.5
+const ASCEND_REQ := 5.0
+const OFFLINE_CAP := 86400.0
+const MAX_BUMP := 4
+const EMBER_GLOW := 0.12  # luck exponent on Embers earned this Ascension
+const EMBER_GLOW_COIN := 2.5
+const STAR_GLOW := 0.3  # luck exponent on Starlight earned ever
+const STAR_GLOW_COIN := 2.0
 
 var rng := RandomNumberGenerator.new()
-var headless := false  # set by the simulator to skip saving
+var headless := false
 
-# currencies, all log10
 var cur := {}
-var levels := {}  # node id -> level
-var stats := {}  # derived from levels, recomputed on change
+var run := {}
+var charms := {}
+var board: Array = []
+var cells_bought := 0
+var forge := {}
+var stars := {}
+var trials_done := {}
+var feats := {}
+var index := {}
+var life := {}
+var asc := {}
+var omen := {}
+var star := {}
+var buffs: Array = []
+var settings := {}
+var seen := {}
+var S := {}  # derived stats
 var time := 0.0
-var buffs: Array = []  # {id, name, type, val, until, color}
-var streak := 0
-var charge := 0
-var super_rolls := 0
+var manual_cd := 0.0
 var auto_acc := 0.0
 var autobuy_acc := 0.0
-var income_acc := 0.0
-var income_window := N.ZERO
-var income_rate := N.ZERO  # log10 coins per second, smoothed
-var run := {}
-var asc := {}
-var trn := {}
-var life := {}
-const CONSTELLATION_CD := 60.0
-var const_last := {}
-var gear := {}  # equipped items, inventory, drop timer
-var space := {}  # current star system, pending system choice, live event
-var settings := {}
-var cards := {}
-var slots := {}
-var wheel := {}
+var feat_acc := 0.0
 var save_acc := 0.0
+var income_acc := 0.0
+var income_win := N.ZERO
+var gem_win := N.ZERO
+var income_rate := N.ZERO
+var gem_rate := N.ZERO
 var offline_report := {}
+var _pending_free := 0
+var chaos_acc := 0.0
+var _tier_cache_luck := -999.0
+var _tier_cache: Array = []
 
 
 func _ready() -> void:
 	rng.randomize()
 	new_game()
 	if not headless:
+		_remove_old_saves()
 		load_game()
 
 
 func new_game() -> void:
-	income_rate = N.ZERO
-	income_window = N.ZERO
-	income_acc = 0.0
-	offline_report = {}
-	cur = {"coins": N.ZERO, "shards": N.ZERO, "fortune": N.ZERO, "fate": N.ZERO, "destiny": N.ZERO}
-	levels = {}
-	time = 0.0
-	buffs = []
-	streak = 0
-	charge = 0
-	super_rolls = 0
-	run = {"coins": N.ZERO, "rolls": 0, "time": 0.0, "best_tier": 0, "best_combo": 0, "best_roll": N.ZERO}
-	asc = {"fortune": N.ZERO}
-	trn = {"fate": N.ZERO}
-	space = {"system": "home", "choices": [], "event": {}, "event_timer": 240.0}
-	gear = {"equipped": {}, "inv": [], "next_id": 1, "autosalvage": -1, "drop_cd": 0.0, "found": 0}
+	cur = {"coins": N.ZERO, "gems": N.ZERO, "embers": N.ZERO, "starlight": N.ZERO}
+	charms = {"shamrock": {"lv": 1, "xp": 0}}
+	board = []
+	for i in Defs.BOARD_W * Defs.BOARD_H:
+		board.append("")
+	board[Defs.CELL_ORDER[0]] = "shamrock"
+	cells_bought = 0
+	forge = {}
+	stars = {}
+	trials_done = {}
+	feats = {}
+	index = {}
 	life = {
-		"rolls": 0, "coins": N.ZERO, "best_tier": 0, "best_combo": 0, "best_roll": N.ZERO,
-		"tiers": [], "mods": {}, "prestiges": [0, 0, 0], "time": 0.0, "infinite": false,
-		"hands": 0, "best_hand": -1, "spins": 0, "jackpots": 0, "wheel_spins": 0,
-		"constellations": {}, "systems": {"home": 1}, "events": {},
+		"rolls": 0, "manual": 0, "coins": N.ZERO, "best_tier": 0, "best_mut": 0, "best_combo": 0,
+		"best_roll": N.ZERO, "capsules": 0, "reforges": 0, "ascends": 0, "stars": 0, "boons": 0,
+		"omens": 0, "time": 0.0, "tiers": [], "muts": [], "fires": 0, "embers": N.ZERO,
+		"best_run": N.ZERO, "starlight": N.ZERO, "free_rolls": 0, "fastest_reforge": 0.0, "caps": {},
 	}
-	for i in Data.TIERS.size():
+	for i in Defs.RARITIES.size():
 		life.tiers.append(0)
-	settings = {"sfx": 0.7, "shake": true, "popups": true, "autobuy": true, "autoprestige": false,
-		"autoprestige_mult": 2.0, "auto_on": true}
-	cards = {"progress": 0, "state": "idle", "hand": [], "held": [false, false, false, false, false],
-		"deck": [], "timer": 0.0, "last": {}}
-	slots = {"timer": 20.0, "reels": [0, 1, 2], "last": {}}
-	wheel = {"timer": 45.0, "segments": ["coins", "luck", "chance", "combo", "shards", "respin"],
-		"stacks": {}, "last": -1}
+	for i in Defs.MUTATIONS.size():
+		life.muts.append(0)
+	asc = {"embers": N.ZERO, "coins": N.ZERO, "time": 0.0}
+	omen = {"id": "", "left": 0.0, "dur": 0.0, "timer": 300.0}
+	star = {"active": false, "timer": 150.0, "left": 0.0}
+	buffs = []
+	settings = {
+		"master": 0.8, "music": 0.55, "sfx": 0.8, "notation": "short", "reveal_min": 4,
+		"shake": 1.0, "particles": 1.0, "auto_on": true, "autobuy": true, "autocaps": "",
+		"autoboon": false, "autoreforge": false, "autoreforge_mult": 3.0, "fullscreen": false,
+		"cascade": true,
+	}
+	seen = {}
+	time = 0.0
+	manual_cd = 0.0
+	income_rate = N.ZERO
+	gem_rate = N.ZERO
+	_new_run("")
+	offline_report = {}
+
+
+func _new_run(trial: String) -> void:
+	run = {
+		"coins": N.ZERO, "rolls": 0, "time": 0.0, "best_tier": 0, "best_roll": N.ZERO,
+		"up": {}, "boons": [], "meter": 0.0, "boon_n": 0, "pending": 0, "draft": [], "rerolls": 0,
+		"snow": 0, "momentum": 0, "piggy": N.ZERO, "chronos": 0, "recent": [], "trial": trial,
+		"best_combo": 0,
+	}
+	cur.coins = N.ZERO
+	buffs = buffs.filter(func(b): return b.get("keep", false))
 	recompute()
+	if S.start > 0.0:
+		cur.coins = S.start
+	if trial != "ascetic":
+		for i in int(S.startboon):
+			run.pending += 1
+	_offer_draft()
+
+
+func _remove_old_saves() -> void:
+	for p in OLD_SAVES:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 
 
 # ================================================================== stats
 
+func _addfx(s: Dictionary, fx: Dictionary, times: float = 1.0) -> void:
+	for k in fx:
+		var v: float = fx[k]
+		match k:
+			"luck", "coin", "gem", "chance", "mut", "combo", "meter", "rps", "manual", "ember", "cd":
+				s[k] += N.log10(v) * times
+			_:
+				if k.begins_with("tag:"):
+					s.tags[k.substr(4)] = s.tags.get(k.substr(4), 0.0) + v * times
+				else:
+					s[k] = s.get(k, 0.0) + v * times
+
+
 func recompute() -> void:
-	var s := Data.BASE_STATS.duplicate()
-	var all := Data.nodes()
-	for id in levels:
-		var lv: int = levels[id]
-		if lv <= 0 or not all.has(id):
+	var s := {
+		"luck": 0.0, "coin": 0.0, "gem": 0.0, "chance": 0.0, "mut": 0.0, "combo": 0.0, "meter": 0.0,
+		"rps": 0.0, "manual": 0.0, "ember": 0.0, "cd": 0.0, "power": 1.0, "cells": 0.0, "floor": 0.0,
+		"start": 0.0, "auto": 0.0, "tags": {}, "choices": 0.0, "reroll": 0.0, "startboon": 0.0,
+		"omen": 0.0, "star": 0.0, "xp": 0.0, "autobuy": 0.0, "autocaps": 0.0, "autoboon": 0.0,
+		"autoreforge": 0.0, "astral": 0.0, "mythic_caps": 0.0, "m_void": 0.0, "m_celestial": 0.0,
+		"trials": 0.0, "keepauto": 0.0, "boonluck": 0.0, "discount": 0.0, "stakes": 0.0,
+		"sevens": 0.0, "double": 0.0, "blessed": 0.0, "compound": 0.0, "seed": 0.0, "loop": 0.0, "cell": 0.0,
+	}
+	# run upgrades
+	for id in run.up:
+		var lv: int = run.up[id]
+		if lv <= 0:
 			continue
-		var node: Dictionary = all[id]
-		for k in node.fx:
-			var v: float = node.fx[k]
-			if k in Data.MUL_STATS or k.begins_with("chance:"):
-				s[k] = s.get(k, 0.0) + lv * N.log10(v)
-			else:
-				s[k] = s.get(k, 0.0) + v * lv
-	# passive bonuses from prestige currencies (unspent)
-	s.coin += 0.5 * N.log1p_k(cur.fortune, 0.05)
-	s.coin += 0.5 * N.log1p_k(cur.fate, 1.0)
-	s.coin += 0.5 * N.log1p_k(cur.destiny, 10.0)
-	s.fortune += 0.3 * N.log1p_k(cur.fate, 0.2)
-	s.fate += 0.3 * N.log1p_k(cur.destiny, 0.2)
-	s.luck += N.log10(1.0 + 0.1 * N.log1p_k(cur.destiny, 1.0))
-	# wheel stacks (reset every run)
-	var wp := N.val(s.wheel_power)
-	var st: Dictionary = wheel.stacks
-	s.coin += st.get("coins", 0) * N.log10(1.0 + wp)
-	s.luck += st.get("luck", 0) * N.log10(1.0 + 0.05 * wp)
-	s.chance += st.get("chance", 0) * N.log10(1.0 + 0.05 * wp)
-	s.combo += st.get("combo", 0) * N.log10(1.0 + 0.5 * wp)
-	s.shard += st.get("shards", 0) * N.log10(1.0 + wp)
-	s.fortune += st.get("fortune", 0) * N.log10(1.0 + 0.25 * wp)
-	# star system rules
-	var sys: Dictionary = Data.SYSTEMS.get(space.get("system", "home"), Data.SYSTEMS.home).fx
-	for k in ["coin", "luck", "shard", "chance", "combo", "fortune", "fate"]:
-		if sys.has(k):
-			s[k] += N.log10(sys[k])
-	s.streak_cap += sys.get("streak_cap", 0.0)
-	s.speed *= sys.get("speed_mult", 1.0)
-	s["cd_mult"] = sys.get("cd_mult", 1.0)
-	s["tier_bonus_chance"] = sys.get("tier_bonus_chance", 0.0)
-	# equipped gear
-	for sl in gear.get("equipped", {}):
-		var it: Dictionary = gear.equipped[sl]
-		for k in it.stats:
-			var v: float = it.stats[k]
-			if k == "speed_mult":
-				s.speed *= v
-			elif Data.GEAR_STATS[k].kind == "mul":
-				s[k] = s.get(k, 0.0) + N.log10(v)
-			else:
-				s[k] = s.get(k, 0.0) + v
-	stats = s
-
-
-func stat(key: String) -> float:
-	return stats.get(key, 0.0)
-
-
-func has_mod(id: String) -> bool:
-	return stat("unlock:" + id) > 0.0
-
-
-func owned_mods() -> Array:
-	var out := []
-	for id in Data.MOD_ORDER:
-		if has_mod(id):
-			out.append(id)
-	return out
-
-
-func buff_sum(type: String) -> float:
-	# coin/chance/combo buffs multiply (log sum); luck adds
-	var total := 0.0
+		var u: Dictionary = Defs.UPGRADES[id]
+		var lin: Dictionary = u.get("lin", {})
+		for k in lin:
+			s[k] += N.log10(1.0 + lin[k] * lv)
+		_addfx(s, u.get("mul", {}), lv)
+		var ms: Dictionary = u.get("ms", {})
+		var hit := milestones_hit(lv)
+		if hit > 0:
+			_addfx(s, ms, hit)
+	# boons
+	for b in run.boons:
+		_addfx(s, Defs.BOONS[b].fx)
+	# forge and stars
+	for id in forge:
+		_addfx(s, Defs.FORGE[id].fx, forge[id])
+	for id in stars:
+		_addfx(s, Defs.STARS[id].fx, stars[id])
+	for id in trials_done:
+		_addfx(s, Defs.TRIALS[id].reward)
+	# glow: every Ember earned this Ascension and all Starlight ever earned boost you passively
+	s.luck += ember_glow_luck()
+	s.coin += ember_glow_luck() * EMBER_GLOW_COIN
+	s.luck += star_glow_luck()
+	s.coin += star_glow_luck() * STAR_GLOW_COIN
+	# feats and index
+	s.luck += feats.size() * N.log10(1.04)
+	var tiers_found := 0
+	for t in Defs.RARITIES.size():
+		if index.has("%d:0" % t) or _tier_seen(t):
+			tiers_found += 1
+	s.coin += tiers_found * N.log10(1.12)
+	s.luck += index.size() * N.log10(1.01)
+	# omen and buffs
+	if omen.id != "":
+		_addfx(s, Defs.OMENS[omen.id].fx)
 	for b in buffs:
-		if b.type == type:
-			total += N.log10(b.val)
-	return total
+		_addfx(s, b.fx)
+	S = s
+	_tier_cache_luck = -999.0
 
 
-## Current luck as a plain multiplier.
-func luck_now() -> float:
-	return N.val(stat("luck") + buff_sum("luck"))
+func _tier_seen(t: int) -> bool:
+	return life.tiers[t] > 0
 
 
-func mod_chance(id: String) -> float:
-	var m: Dictionary = Data.MODS[id]
-	var c: float = m.chance * N.val(stat("chance") + stat("chance:" + id) + buff_sum("chance"))
-	return minf(c, Data.MAX_CHANCE)
+func milestones_hit(lv: int) -> int:
+	var n := 0
+	for m in Defs.MILESTONES:
+		if lv >= m:
+			n += 1
+	return n
 
 
-func mod_mult(val: float) -> float:
-	return 1.0 + (val - 1.0) * stat("power")
+func cells_open() -> int:
+	if run.trial == "lone":
+		return 1
+	return mini(Defs.START_CELLS + cells_bought + int(S.cells) + int(S.cell), Defs.BOARD_W * Defs.BOARD_H)
 
 
-func auto_rps() -> float:
-	if stat("auto") <= 0.0:
+func cell_open(cell: int) -> bool:
+	var k := Defs.CELL_ORDER.find(cell)
+	return k >= 0 and k < cells_open()
+
+
+func luck_log(manual: bool = false) -> float:
+	var l: float = S.luck
+	if manual:
+		l += S.manual
+	if run.chronos > 0:
+		l += N.log10(Defs.charm_val("chronos", charm_lv("chronos"), 1.0))
+	if S.seed > 0.0:
+		l += run.boons.size() * N.log10(1.25)
+	if run.trial == "cursed":
+		l *= 0.5
+	return l
+
+
+func auto_unlocked() -> bool:
+	return up_lv("auto") > 0 and run.trial != "still"
+
+
+func rps() -> float:
+	if not auto_unlocked():
 		return 0.0
-	return stat("speed")
+	return N.val(S.rps)
 
 
-func charge_need() -> int:
-	return Data.BATTERY_NEED
+func roll_cooldown() -> float:
+	return BASE_CD * N.val(S.cd)
 
 
-## Probability of each tier at the given luck.
-func tier_odds(luck: float) -> Array:
-	var ll := N.log10(maxf(luck, 0.001))
-	var logs := []
-	var top := -1.0e300
-	for i in Data.TIERS.size():
-		var w := ll * i - (Data.TIER_A * i + Data.TIER_B * i * i)
-		logs.append(w)
-		top = maxf(top, w)
-	var weights := []
-	var total := 0.0
-	for w in logs:
-		var x := pow(10.0, maxf(w - top, -300.0))
-		weights.append(x)
-		total += x
-	for i in weights.size():
-		weights[i] /= total
-	return weights
-
-
-func sample_tier(luck: float) -> int:
-	var odds := tier_odds(luck)
-	var x := rng.randf()
-	for i in odds.size():
-		x -= odds[i]
-		if x <= 0.0:
-			return i
-	return odds.size() - 1
-
-
-func tier_value(t: int) -> float:
-	return t * Data.TIER_VALUE_STEP
+func boon_choices() -> int:
+	return 3 + int(S.choices)
 
 
 # ================================================================== rolling
 
-## Manual rolls (click / Space) have a cooldown so mashing can't outpace the economy.
-const BASE_ROLL_CD := 0.8
-var manual_cd := 0.0
+## Lowest rarity you can roll at this luck (every rarity at or below it is a sure hit).
+func floor_tier(ll: float) -> int:
+	var f := 0
+	for i in range(Defs.TOP - 1, -1, -1):
+		if ll >= Defs.RARITIES[i].n:
+			f = i
+			break
+	return mini(f + int(S.floor), Defs.TOP - 1)
 
 
-func roll_cooldown() -> float:
-	var m := stat("cd_mult")
-	if m <= 0.0:
-		m = 1.0
-	return BASE_ROLL_CD * m / (1.0 + stat("quick"))
+## Chance to land exactly on each rarity at this luck (log10 luck).
+func tier_odds(ll: float) -> Array:
+	if absf(ll - _tier_cache_luck) < 1.0e-9 and not _tier_cache.is_empty():
+		return _tier_cache
+	var out := []
+	out.resize(Defs.RARITIES.size())
+	out.fill(0.0)
+	var fl := floor_tier(ll)
+	var rest := 1.0
+	for i in range(Defs.TOP, fl, -1):
+		var p := minf(1.0, pow(10.0, ll - Defs.RARITIES[i].n))
+		out[i] = rest * p
+		rest *= 1.0 - p
+		if rest <= 0.0:
+			break
+	out[fl] += maxf(rest, 0.0)
+	_tier_cache_luck = ll
+	_tier_cache = out
+	return out
 
 
-func cooldown_frac() -> float:
-	return clampf(manual_cd / roll_cooldown(), 0.0, 1.0)
+func sample_tier(ll: float) -> int:
+	var fl := floor_tier(ll)
+	for i in range(Defs.TOP, fl, -1):
+		var d: float = ll - Defs.RARITIES[i].n
+		if d < -17.0:
+			continue
+		if rng.randf() < pow(10.0, d):
+			return i
+	return fl
+
+
+func sample_mut() -> int:
+	if run.trial == "dull":
+		return 0
+	var m: float = S.mut
+	for i in range(Defs.MUTATIONS.size() - 1, 0, -1):
+		var md: Dictionary = Defs.MUTATIONS[i]
+		if md.has("lock") and S.get(md.lock, 0.0) <= 0.0:
+			continue
+		if rng.randf() < minf(1.0, pow(10.0, m - md.n)):
+			return i
+	return 0
+
+
+func mut_unlocked(i: int) -> bool:
+	var md: Dictionary = Defs.MUTATIONS[i]
+	return not md.has("lock") or S.get(md.lock, 0.0) > 0.0
+
+
+func max_mut() -> int:
+	var m := 0
+	for i in Defs.MUTATIONS.size():
+		if mut_unlocked(i):
+			m = i
+	return m
 
 
 func try_manual_roll() -> bool:
 	if manual_cd > 0.0:
 		return false
 	manual_cd = roll_cooldown()
+	life.manual += 1
 	roll(true)
 	return true
 
 
-func roll(manual: bool = false, bonus_log: float = 0.0) -> Dictionary:
-	var luck := luck_now()
-	var tier := sample_tier(luck)
-	var base_tier := tier
-	var owned := owned_mods()
-	var fired: Array = []
-	var superroll := super_rolls > 0
-	if superroll:
-		super_rolls -= 1
-	for id in owned:
-		var m: Dictionary = Data.MODS[id]
-		if m.kind == "charge":
-			continue
-		if superroll or rng.randf() < mod_chance(id):
-			fired.append(id)
-	if "battery" in owned:
-		charge += 1
-		if charge >= charge_need():
-			charge = 0
-			fired.append("battery")
-	if "surge" in fired:
-		for id in owned:
-			if id in fired or Data.MODS[id].kind == "charge":
+func charm_lv(id: String) -> int:
+	return int(charms.get(id, {}).get("lv", 0))
+
+
+func _neighbors(cell: int) -> Array:
+	var out := []
+	var x := cell % Defs.BOARD_W
+	var y := cell / Defs.BOARD_W
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var nx: int = x + d.x
+		var ny: int = y + d.y
+		if nx >= 0 and ny >= 0 and nx < Defs.BOARD_W and ny < Defs.BOARD_H:
+			out.append(ny * Defs.BOARD_W + nx)
+	return out
+
+
+func neighbors(cell: int) -> Array:
+	return _neighbors(cell)
+
+
+## Cells that hold a charm and work this run, in reading order.
+func active_cells() -> Array:
+	var out := []
+	if run.trial == "barren":
+		return out
+	for c in board.size():
+		if board[c] != "" and cell_open(c) and charms.has(board[c]):
+			out.append(c)
+	return out
+
+
+## Fire chance and strength of each placed charm after auras, boons and tags.
+func board_stats() -> Dictionary:
+	var cells := active_cells()
+	var chance := {}
+	var power := {}
+	var has_crown := false
+	for c in cells:
+		if board[c] == "crown":
+			has_crown = true
+	for c in cells:
+		var id: String = board[c]
+		var cd: Dictionary = Defs.CHARMS[id]
+		var lv := charm_lv(id)
+		var ch := Defs.charm_chance(id, lv) * N.val(S.chance)
+		var pw: float = S.power
+		var tb: float = S.tags.get(cd.tag, 0.0)
+		if tb > 0.0:
+			ch *= pow(1.3, tb)
+			pw += 0.5 * tb
+		for nb in _neighbors(c):
+			if not (nb in cells):
 				continue
-			if rng.randf() < mod_chance(id):
-				fired.append(id)
-	var chains := fired.count("chain")
-	for _i in chains:
-		var pool := []
-		for id in owned:
-			if not (id in fired) and Data.MODS[id].kind != "charge" and id != "chain":
-				pool.append(id)
-		if pool.is_empty():
-			break
-		fired.append(pool[rng.randi() % pool.size()])
-	# constellations: named sets of modifiers that all fired together
-	var lit := []
-	var first_lit := []
-	for cid in Data.CONSTELLATION_ORDER:
-		var cdef: Dictionary = Data.CONSTELLATIONS[cid]
-		var all_in := true
-		for mid in cdef.mods:
-			if not (mid in fired):
-				all_in = false
-				break
-		# each constellation can only light up once a minute, so it stays a moment, not a constant buff
-		if all_in and time - float(const_last.get(cid, -1000.0)) >= CONSTELLATION_CD:
-			const_last[cid] = time
-			lit.append(cid)
-			if int(life.constellations.get(cid, 0)) == 0:
-				first_lit.append(cid)
-			life.constellations[cid] = int(life.constellations.get(cid, 0)) + 1
-	# rarity changes
-	for id in fired:
-		var m: Dictionary = Data.MODS[id]
-		if m.kind == "reroll":
-			tier = maxi(tier, sample_tier(luck))
-		elif m.kind == "luckroll":
-			tier = maxi(tier, sample_tier(luck * m.val))
-	# bumps can push up to Primordial; Infinite only comes from a natural roll
+			var nid: String = board[nb]
+			match Defs.CHARMS[nid].kind:
+				"aura_chance":
+					ch *= Defs.charm_val(nid, charm_lv(nid))
+				"aura_power":
+					pw += Defs.charm_val(nid, charm_lv(nid))
+				"blackcat":
+					ch *= 0.75
+					pw += Defs.charm_val(nid, charm_lv(nid))
+		if has_crown and cd.tag == "gold" and id != "crown":
+			pw += Defs.charm_val("crown", charm_lv("crown"))
+		if Defs.CHARMS[id].chance >= 1.0:
+			ch = 1.0
+		chance[c] = minf(ch, Defs.MAX_CHANCE) if Defs.CHARMS[id].chance < 1.0 else 1.0
+		power[c] = pw
+	return {"cells": cells, "chance": chance, "power": power}
+
+
+func roll(manual: bool = false, bonus_log: float = 0.0, depth: int = 0) -> Dictionary:
+	var ll := luck_log(manual)
+	var tier := sample_tier(ll)
 	var natural := tier
-	for id in fired:
-		var m: Dictionary = Data.MODS[id]
-		if m.kind == "bump":
-			tier += int(m.val)
-		elif m.kind == "phoenix" and tier <= 1:
-			tier = 3
-	for cid in lit:
-		tier += int(Data.CONSTELLATIONS[cid].fx.get("tier", 0))
-	if stat("tier_bonus_chance") > 0.0 and rng.randf() < stat("tier_bonus_chance"):
-		tier += 1
-	if tier > natural:
-		tier = mini(tier, Data.TIERS.size() - 2)
-	tier = maxi(tier, natural)
-	# payout multipliers
+	var fl := floor_tier(ll)
+	var mut := sample_mut()
+	var bs := board_stats()
+	var cells: Array = bs.cells
+	var fired := {}  # cell -> times
+	var seq: Array = []  # {cell, id, text, from}
+	var links: Array = []
+	var queue: Array = []
+	var add := 0.0
 	var mult := 0.0
-	var shard_mult := 0.0
-	var count := fired.size()
-	var streak_add := 0
-	for id in fired:
-		var m: Dictionary = Data.MODS[id]
-		match m.kind:
-			"mult", "echo", "charge":
-				mult += N.log10(mod_mult(m.val))
-			"shard":
-				shard_mult += N.log10(mod_mult(m.val))
-			"streak":
-				streak_add += int(m.val)
-			"wild":
-				count += int(m.val)
-			"singularity":
-				mult += N.log10(mod_mult(m.val))
-				count += 5
-	for cid in lit:
-		var cfx: Dictionary = Data.CONSTELLATIONS[cid].fx
-		var ccol: Color = Data.CONSTELLATIONS[cid].color
-		if cfx.has("coin"):
-			mult += N.log10(cfx.coin)
-		if cfx.has("shard"):
-			shard_mult += N.log10(cfx.shard)
-		count += int(cfx.get("combo", 0))
-		streak_add += int(cfx.get("streak", 0))
-		super_rolls += int(cfx.get("super", 0))
-		for bk in ["buff_coin", "buff_luck", "buff_chance"]:
-			if cfx.has(bk):
-				add_buff("c_" + cid, Data.CONSTELLATIONS[cid].name, bk.substr(5), cfx[bk][0], cfx[bk][1], ccol)
+	var gem_mult := 0.0
+	var bumps := 0
+	var rerolls: Array = []
+	var mut_steps := 0
+	var free := 0
+	var piggy_pay := N.ZERO
+	var deferred: Array = []
+	var roll_no: int = run.rolls + 1
+	# first pass: every charm checks its own chance
+	for c in cells:
+		var id: String = board[c]
+		var kind: String = Defs.CHARMS[id].kind
+		if kind in ["aura_chance", "aura_power", "blackcat", "mirror", "crown", "momentum"]:
+			continue
+		if kind == "metronome":
+			if roll_no % 10 == 0:
+				queue.append([c, -1])
+			continue
+		if kind == "phoenix" and tier != fl:
+			continue
+		if rng.randf() < bs.chance[c]:
+			queue.append([c, -1])
+	var guard := 0
+	while not queue.is_empty() and guard < 200:
+		guard += 1
+		var item: Array = queue.pop_front()
+		var c: int = item[0]
+		if fired.has(c):
+			continue
+		var reps := 1
+		if S.double > 0.0 and rng.randf() < S.double:
+			reps = 2
+		fired[c] = reps
+		if item[1] >= 0:
+			links.append([item[1], c])
+		var id: String = board[c]
+		for _r in reps:
+			var eff := _apply(c, id, bs, cells, fired, queue, tier, fl)
+			add += eff.add
+			mult += eff.mult
+			gem_mult += eff.gem
+			bumps += eff.bump
+			mut_steps += eff.mut
+			free += eff.free
+			if eff.has("reroll"):
+				rerolls.append(eff.reroll)
+			if eff.has("piggy"):
+				piggy_pay = N.add(piggy_pay, eff.piggy)
+			if eff.get("defer", false):
+				deferred.append(c)
+			seq.append({"cell": c, "id": id, "text": eff.text, "from": item[1]})
+			# a Mirror to the right copies whatever just fired
+			var mc := c + 1
+			while mc % Defs.BOARD_W != 0 and mc in cells and board[mc] == "mirror" and not fired.has(mc):
+				fired[mc] = 1
+				links.append([c, mc])
+				var meff := _apply(mc, id, bs, cells, fired, queue, tier, fl, bs.power[mc])
+				add += meff.add
+				mult += meff.mult
+				gem_mult += meff.gem
+				bumps += meff.bump
+				mut_steps += meff.mut
+				free += meff.free
+				if meff.has("reroll"):
+					rerolls.append(meff.reroll)
+				if meff.get("defer", false):
+					deferred.append(mc)
+				seq.append({"cell": mc, "id": "mirror", "text": "COPY " + meff.text, "from": c})
+				mc += 1
+	# count fires (passives do not count)
+	var count := 0
+	var tag_count := {}
+	for c in fired:
+		count += fired[c]
+		var tg: String = Defs.CHARMS[board[c]].tag
+		tag_count[tg] = tag_count.get(tg, 0) + fired[c]
+	# deferred effects that need the full picture
+	for c in deferred:
+		var id: String = board[c]
+		if board[c] == "mirror":
+			continue
+		var v := Defs.charm_val(id, charm_lv(id), bs.power[c])
+		var m := 0.0
+		match Defs.CHARMS[id].kind:
+			"bloom":
+				m = tag_count.get("nature", 0) * N.log10(v)
+			"prism":
+				m = N.log10(1.0 + v * tag_count.size())
+			"eye":
+				var idle := 0
+				for oc in cells:
+					if not fired.has(oc) and not Defs.is_passive(board[oc]):
+						idle += 1
+				m = idle * N.log10(v)
+		mult += m
+		for e in seq:
+			if e.cell == c and e.text == "":
+				e.text = N.fmt_mult(m)
+	# always-on time charms
+	for c in cells:
+		var id: String = board[c]
+		match Defs.CHARMS[id].kind:
+			"momentum":
+				if count >= 3:
+					run.momentum = mini(int(run.momentum) + 1, 60)
+				elif count == 0:
+					run.momentum = 0
+				if run.momentum > 0:
+					var mv: float = 1.0 + Defs.charm_val(id, charm_lv(id), bs.power[c]) * run.momentum
+					mult += N.log10(mv)
+					seq.append({"cell": c, "id": id, "text": N.fmt_mult(N.log10(mv)), "from": -1, "passive": true})
+			"snowball":
+				if run.snow > 0:
+					var sv: float = 1.0 + Defs.charm_val(id, charm_lv(id), bs.power[c]) * run.snow
+					mult += N.log10(sv)
+	# rarity changes
+	for r in rerolls:
+		tier = maxi(tier, r)
+	if bumps > 0:
+		tier = maxi(tier, mini(tier + mini(bumps, MAX_BUMP), Defs.TOP - 1))
+	if S.blessed > 0.0 and rng.randf() < S.blessed:
+		tier = maxi(tier, mini(tier + 3, Defs.TOP - 1))
+	tier = maxi(tier, natural)
+	mut = mini(mut + mut_steps, max_mut())
+	if run.trial == "dull":
+		mut = 0
+	# combo and synergies
 	var combo := 0.0
 	if count >= 2:
-		combo = N.log10(1.0 + 0.25 * pow(count - 1, 2.0)) + stat("combo") + buff_sum("combo")
-		combo = maxf(combo, 0.0)
-	# synergies
-	var tag_count := {}
-	for id in fired:
-		var tag: String = Data.MODS[id].tag
-		tag_count[tag] = tag_count.get(tag, 0) + 1
-	var synergies := []
-	var syn := 0.0
-	for tag in tag_count:
-		var n: int = tag_count[tag]
-		if n >= 2:
-			var sm := 1.5 if n == 2 else 3.0 * (n - 2)
-			syn += N.log10(sm)
-			synergies.append({"name": Data.SYNERGY_NAMES[tag], "tag": tag, "mult": sm})
-	if tag_count.size() >= 4:
-		syn += N.log10(5.0)
-		synergies.append({"name": "PRISM", "tag": "", "mult": 5.0})
-	# streak
-	if fired.size() > 0:
-		streak += 1 + streak_add
-	else:
-		streak = 0
-	var streak_mult := 1.0 + 0.05 * minf(streak, stat("streak_cap"))
+		combo = maxf(0.0, N.log10(1.0 + 0.3 * pow(count - 1, 1.5)) + S.combo)
+	var syn := []
+	var syn_log := 0.0
+	for tg in tag_count:
+		var n: int = tag_count[tg]
+		if n >= 3:
+			var sm := pow(1.6, n - 2)
+			syn_log += N.log10(sm)
+			syn.append({"tag": tg, "mult": sm})
 	# value
-	var base := tier_value(tier)
-	if stat("highroller") > 0.0:
-		if tier < 2:
-			base = N.ZERO
-		else:
-			base += N.log10(8.0)
+	var base: float = Defs.VALUE_POW * Defs.RARITIES[tier].n
+	var stakes: bool = S.stakes > 0.0
 	var coins := N.ZERO
-	if not N.is_zero(base):
-		var boost: float = stat("coin") + mult + combo + syn + N.log10(streak_mult) + buff_sum("coin") + bonus_log
-		coins = base + coin_softcap(boost)
-	var shards := N.ZERO
-	if tier >= 2:
-		shards = 1.5 * N.log10(tier - 1.0) + stat("shard") + shard_mult + buff_sum("shard")
-	gain("coins", coins)
-	gain("shards", shards)
+	var extra := 0.0
+	if S.sevens > 0.0 and roll_no % 7 == 0:
+		extra += N.log10(S.sevens)
+	if S.compound > 0.0:
+		extra += N.log10(1.15) * (run.time / 60.0)
+	if not (stakes and tier < 3):
+		if stakes:
+			extra += N.log10(12.0)
+		var mutm: float = N.log10(Defs.MUTATIONS[mut].mult)
+		coins = softcap(base + N.log10(1.0 + add) + mult + combo + syn_log + mutm + S.coin + extra) + bonus_log
+	if not N.is_zero(piggy_pay):
+		coins = N.add(coins, piggy_pay + bonus_log)
+	# Piggy Bank saves part of every roll
+	if "piggy" in board and cell_open(board.find("piggy")) and not N.is_zero(coins) and run.trial != "barren":
+		run.piggy = N.add(run.piggy, coins + N.log10(0.15))
+	var gems := N.ZERO
+	if tier >= 1:
+		gems = N.log10(0.25 * pow(tier, 1.3)) + S.gem + gem_mult + N.log10(1.0 + mut) + bonus_log
+	_gain("coins", coins)
+	_gain("gems", gems)
+	# boon meter
+	if run.trial != "ascetic":
+		run.meter += (1.0 + 0.5 * tier) * N.val(S.meter) * N.val(bonus_log)
+		while run.meter >= meter_need():
+			run.meter -= meter_need()
+			run.boon_n += 1
+			run.pending += 1
+			if run.pending > 6:
+				run.pending = 6
+				run.meter = 0.0
 	# bookkeeping
 	run.rolls += 1
 	life.rolls += 1
 	life.tiers[tier] += 1
+	life.muts[mut] += 1
+	life.fires += count
+	run.recent.append(natural)
+	if run.recent.size() > 20:
+		run.recent.pop_front()
+	if run.chronos > 0:
+		run.chronos -= 1
+	var new_tier := false
 	if tier > life.best_tier:
 		life.best_tier = tier
-	if fired.size() > 0 and count > life.best_combo:
-		life.best_combo = count
+	if life.tiers[tier] == 1:
+		new_tier = true
+	run.best_tier = maxi(run.best_tier, tier)
+	life.best_mut = maxi(life.best_mut, mut)
+	life.best_combo = maxi(life.best_combo, count)
+	run.best_combo = maxi(run.best_combo, count)
 	if coins > life.best_roll:
 		life.best_roll = coins
-	run.best_tier = maxi(int(run.best_tier), tier)
-	if fired.size() > 0:
-		run.best_combo = maxi(int(run.best_combo), count)
 	if coins > run.best_roll:
 		run.best_roll = coins
-	for id in fired:
-		life.mods[id] = life.mods.get(id, 0) + 1
-	_try_drop(tier, manual)
-	var first_infinite := false
-	if tier == Data.TIERS.size() - 1 and not life.infinite:
-		life.infinite = true
-		first_infinite = true
-	if stat("cards") > 0.0 and cards.state == "idle":
-		cards.progress += 1
-		if cards.progress >= hand_need():
-			deal_hand()
+	var key := "%d:%d" % [tier, mut]
+	var new_entry := false
+	if not index.has(key):
+		index[key] = true
+		new_entry = true
+		recompute()
+	if S.loop > 0.0 and rng.randf() < S.loop:
+		free += 1
 	var result := {
-		"tier": tier, "base_tier": base_tier, "fired": fired, "count": count,
-		"combo": Data.combo_name(count) if count >= 2 else "", "combo_mult": combo,
-		"synergies": synergies, "coins": coins, "shards": shards, "streak": streak,
-		"manual": manual, "super": superroll, "first_infinite": first_infinite,
-		"constellations": lit, "first_constellations": first_lit,
+		"tier": tier, "natural": natural, "floor": fl, "mut": mut, "seq": seq, "links": links,
+		"count": count, "combo": combo, "syn": syn, "coins": coins, "gems": gems, "base": base,
+		"add": add, "mult": mult, "manual": manual, "free": depth > 0, "new_tier": new_tier,
+		"new_entry": new_entry, "luck": ll, "stakes_zero": stakes and tier < 3, "bonus": bonus_log,
+		"piggy": piggy_pay,
 	}
-	if not lit.is_empty():
-		constellation.emit(lit, first_lit)
+	if run.pending > 0 and run.draft.is_empty():
+		_offer_draft()
+	if new_entry:
+		discovered.emit(tier, mut)
 	rolled.emit(result)
+	if free > 0 and depth < 3:
+		life.free_rolls += 1
+		roll(manual, bonus_log, depth + 1)
 	return result
 
 
-## Coin multipliers past x1e12 are weakened, and again past x1e30, so the
-## upgrade trees grow steadily instead of snowballing.
-static func coin_softcap(m: float) -> float:
-	if m > 12.0:
-		m = 12.0 + (m - 12.0) * 0.6
-	if m > 30.0:
-		m = 30.0 + (m - 30.0) * 0.4
-	return m
+## Applies one charm firing. Returns its contributions.
+func _apply(c: int, id: String, bs: Dictionary, cells: Array, fired: Dictionary, queue: Array,
+		tier: int, fl: int, power_override: float = -1.0) -> Dictionary:
+	var cd: Dictionary = Defs.CHARMS[id]
+	var pw: float = bs.power[c] if power_override < 0.0 else power_override
+	var lv := charm_lv(id)
+	var v := Defs.charm_val(id, lv, pw)
+	var e := {"add": 0.0, "mult": 0.0, "gem": 0.0, "bump": 0, "mut": 0, "free": 0, "text": ""}
+	match cd.kind:
+		"mult", "metronome":
+			e.mult = N.log10(v)
+			e.text = N.fmt_mult(e.mult)
+		"add":
+			e.add = v
+			e.text = "+%s%%" % Defs.fnum(v * 100.0)
+		"gems":
+			e.gem = N.log10(v)
+			e.text = "GEMS " + N.fmt_mult(e.gem)
+		"luckroll":
+			e.reroll = sample_tier(luck_log() + N.log10(v))
+			e.text = "REROLL"
+		"bump", "phoenix":
+			e.bump = int(cd.val)
+			e.text = "+%d TIER%s" % [e.bump, "S" if e.bump > 1 else ""]
+		"gaia":
+			e.bump = 2
+			e.mult = N.log10(v)
+			e.text = "+2 TIERS " + N.fmt_mult(e.mult)
+		"bloom", "prism", "eye":
+			e.defer = true
+		"wildfire":
+			e.mult = N.log10(v)
+			e.text = N.fmt_mult(e.mult)
+			for nb in _neighbors(c):
+				if nb in cells and not fired.has(nb) and Defs.CHARMS[board[nb]].tag == "fire" and not Defs.is_passive(board[nb]):
+					queue.append([nb, c])
+		"spark":
+			var opts := []
+			for nb in _neighbors(c):
+				if nb in cells and not fired.has(nb) and not Defs.is_passive(board[nb]):
+					opts.append(nb)
+			if not opts.is_empty():
+				queue.append([opts[rng.randi() % opts.size()], c])
+			e.text = "SPARK"
+		"lightning":
+			var r := c + 1
+			if r % Defs.BOARD_W != 0 and r in cells and not fired.has(r) and not Defs.is_passive(board[r]):
+				queue.append([r, c])
+			e.text = "ZAP"
+		"singularity":
+			e.mult = N.log10(v)
+			e.text = N.fmt_mult(e.mult)
+			for oc in cells:
+				if not fired.has(oc) and not Defs.is_passive(board[oc]):
+					queue.append([oc, c])
+		"surge":
+			e.text = "SURGE"
+			for oc in cells:
+				if not fired.has(oc) and not Defs.is_passive(board[oc]) and rng.randf() < bs.chance[oc]:
+					queue.append([oc, c])
+		"mutagen":
+			e.mut = 1
+			e.text = "MUTATE"
+		"freeroll":
+			e.free = 1
+			e.text = "FREE ROLL"
+		"piggy":
+			if not N.is_zero(run.piggy):
+				e.piggy = run.piggy + N.log10(v)
+				e.text = "SMASH +" + N.fmt(e.piggy)
+				run.piggy = N.ZERO
+			else:
+				e.text = "EMPTY"
+		"snowball":
+			run.snow += 1
+			e.text = "GROW %d" % run.snow
+		"dejavu":
+			var best := 0
+			for t in run.recent:
+				best = maxi(best, t)
+			e.reroll = best
+			e.text = "DEJA VU"
+		"chronos":
+			run.chronos = 15
+			e.text = "TIME x%s LUCK" % Defs.fnum(v)
+	return e
 
 
-func gain(c: String, amount: float) -> void:
+## Past 1e12 per roll, extra multipliers count for less, and less again past
+## 1e30 and 1e60, so big numbers keep growing without running away.
+static func softcap(c: float) -> float:
+	if c > 12.0:
+		c = 12.0 + (c - 12.0) * 0.6
+	if c > 30.0:
+		c = 30.0 + (c - 30.0) * 0.45
+	if c > 60.0:
+		c = 60.0 + (c - 60.0) * 0.3
+	return c
+
+
+func meter_need() -> float:
+	return 120.0 * pow(1.5, run.boon_n)
+
+
+func _gain(c: String, amount: float) -> void:
 	if N.is_zero(amount):
 		return
 	cur[c] = N.add(cur[c], amount)
 	if c == "coins":
 		run.coins = N.add(run.coins, amount)
 		life.coins = N.add(life.coins, amount)
-		income_window = N.add(income_window, amount)
-	elif c == "fortune":
-		asc.fortune = N.add(asc.fortune, amount)
-	elif c == "fate":
-		trn.fate = N.add(trn.fate, amount)
+		income_win = N.add(income_win, amount)
+		if run.coins > life.best_run:
+			life.best_run = run.coins
+		if run.trial == "":
+			asc.coins = N.add(asc.coins, amount)
+	elif c == "gems":
+		gem_win = N.add(gem_win, amount)
+	elif c == "embers":
+		asc.embers = N.add(asc.embers, amount)
+		life.embers = N.add(life.embers, amount)
+	elif c == "starlight":
+		life.starlight = N.add(life.starlight, amount)
+
+
+func gain(c: String, amount: float) -> void:
+	_gain(c, amount)
 
 
 # ================================================================== loop
@@ -490,803 +793,900 @@ func _process(delta: float) -> void:
 		return
 	tick(delta)
 	save_acc += delta
-	if save_acc >= 30.0:
+	if save_acc >= 20.0:
 		save_acc = 0.0
 		save_game()
 
 
 func tick(delta: float) -> void:
 	time += delta
-	manual_cd = maxf(0.0, manual_cd - delta)
-	_tick_events(delta)
 	run.time += delta
 	life.time += delta
+	asc.time += delta
+	manual_cd = maxf(0.0, manual_cd - delta)
 	# buffs
-	var i := buffs.size() - 1
-	while i >= 0:
-		if buffs[i].until <= time:
+	var changed_buffs := false
+	for i in range(buffs.size() - 1, -1, -1):
+		buffs[i].left -= delta
+		if buffs[i].left <= 0.0:
 			buffs.remove_at(i)
-		i -= 1
+			changed_buffs = true
+	if changed_buffs:
+		recompute()
+	_tick_omen(delta)
+	_tick_star(delta)
 	# auto roll
-	var rps := auto_rps()
-	if rps > 0.0 and settings.auto_on:
-		var eff := minf(rps, MAX_VISIBLE_RPS)
-		var bonus := N.log10(rps / eff)
+	var r := rps()
+	if r > 0.0 and settings.auto_on:
+		var eff := minf(r, MAX_VISIBLE_RPS)
+		var bonus := N.log10(r / eff)
 		auto_acc += delta * eff
 		var n := 0
-		while auto_acc >= 1.0 and n < 40:
+		while auto_acc >= 1.0 and n < 30:
 			auto_acc -= 1.0
 			roll(false, bonus)
 			n += 1
 		auto_acc = minf(auto_acc, 2.0)
-	# cards
-	if cards.state == "dealt":
-		cards.timer -= delta
-		if cards.timer <= 0.0:
-			if stat("cards_auto") > 0.0:
-				auto_hold()
-				draw_hand()
-			else:
-				resolve_hand()
-	# slots
-	if stat("slots") > 0.0:
-		slots.timer -= delta
-		if slots.timer <= 0.0:
-			spin_slots()
-	# wheel
-	if stat("wheel") > 0.0:
-		wheel.timer -= delta
-		if wheel.timer <= 0.0:
-			spin_wheel()
-	# autobuy
-	if stat("autobuy") > 0.0 and settings.autobuy:
-		autobuy_acc += delta
-		if autobuy_acc >= 1.0:
-			autobuy_acc = 0.0
-			autobuy(1)
-	# auto prestige
-	if stat("autoprestige") > 0.0 and settings.autoprestige:
-		var g := prestige_gain(0)
-		var target := maxf(cur.fortune, 0.0) + N.log10(maxf(settings.autoprestige_mult, 1.0))
-		if not N.is_zero(g) and g >= target - 0.0001:
-			prestige(0)
+	# automation
+	autobuy_acc += delta
+	if autobuy_acc >= 0.5:
+		autobuy_acc = 0.0
+		if S.autobuy > 0.0 and settings.autobuy:
+			autobuy()
+		if S.autocaps > 0.0 and settings.autocaps != "":
+			if can_open(settings.autocaps):
+				open_capsule(settings.autocaps)
+		if S.autoboon > 0.0 and settings.autoboon and not run.draft.is_empty():
+			pick_boon(_best_boon_index())
+		if S.autoreforge > 0.0 and settings.autoreforge and run.trial == "" and run.time > 10.0:
+			var g := reforge_gain()
+			if not N.is_zero(g) and g >= N.add(cur.embers, 0.0) + N.log10(maxf(settings.autoreforge_mult, 1.0)) - 1.0e-6:
+				reforge()
+	# trial checks
+	if run.trial != "":
+		if run.trial == "chaos":
+			chaos_acc += delta
+			if chaos_acc >= 20.0:
+				chaos_acc = 0.0
+				_shuffle_board()
+		if run.coins >= Defs.TRIALS[run.trial].goal:
+			_complete_trial()
+	# feats
+	feat_acc += delta
+	if feat_acc >= 1.0:
+		feat_acc = 0.0
+		check_feats()
 	# income tracking
 	income_acc += delta
-	if income_acc >= 5.0:
-		var sample := income_window - N.log10(income_acc)
-		if N.is_zero(income_window):
-			sample = N.ZERO
-		income_rate = N.add(income_rate + N.log10(0.7), sample + N.log10(0.3)) if not N.is_zero(income_rate) else sample
-		income_window = N.ZERO
+	if income_acc >= 4.0:
+		income_rate = _ema(income_rate, income_win, income_acc)
+		gem_rate = _ema(gem_rate, gem_win, income_acc)
+		income_win = N.ZERO
+		gem_win = N.ZERO
 		income_acc = 0.0
 
 
-# ================================================================== tree
-
-func node_level(id: String) -> int:
-	return levels.get(id, 0)
-
-
-func node_cost(id: String) -> float:
-	var nd: Dictionary = Data.nodes()[id]
-	return nd.cost + node_level(id) * N.log10(nd.growth)
+func _ema(rate: float, win: float, dt: float) -> float:
+	var sample := N.ZERO if N.is_zero(win) else win - N.log10(dt)
+	if N.is_zero(rate):
+		return sample
+	if N.is_zero(sample):
+		return rate + N.log10(0.6)
+	return N.add(rate + N.log10(0.6), sample + N.log10(0.4))
 
 
-func node_revealed(id: String) -> bool:
-	var nd: Dictionary = Data.nodes()[id]
-	for k in nd.reveal:
-		if life.get(k, 0) < nd.reveal[k]:
-			return false
+# ================================================================== upgrades
+
+func up_lv(id: String) -> int:
+	return int(run.up.get(id, 0))
+
+
+func up_visible(id: String) -> bool:
+	var u: Dictionary = Defs.UPGRADES[id]
+	if u.has("need") and up_lv(u.need) <= 0:
+		return false
+	if u.get("need_board", false) and life.capsules <= 0 and life.reforges <= 0:
+		return false
+	if u.get("need_boons", false) and life.boons <= 0 and life.reforges <= 0:
+		return false
 	return true
 
 
-func node_available(id: String) -> bool:
-	var nd: Dictionary = Data.nodes()[id]
-	if nd.parent != "" and node_level(nd.parent) <= 0:
+func up_cost(id: String, lv: int = -1) -> float:
+	if lv < 0:
+		lv = up_lv(id)
+	var u: Dictionary = Defs.UPGRADES[id]
+	var g: float = u.grow
+	if run.trial == "inflation":
+		g *= 2.0
+	var c: float = u.cost + lv * g + lv * lv * 0.0025
+	return c - S.discount
+
+
+func up_maxed(id: String) -> bool:
+	var m: int = Defs.UPGRADES[id].max
+	return m > 0 and up_lv(id) >= m
+
+
+func can_buy_up(id: String) -> bool:
+	return up_visible(id) and not up_maxed(id) and cur.coins >= up_cost(id) - 1.0e-9
+
+
+func buy_up(id: String, silent: bool = false) -> bool:
+	if not can_buy_up(id):
 		return false
-	return node_revealed(id)
-
-
-func can_buy(id: String) -> bool:
-	var nd: Dictionary = Data.nodes()[id]
-	if node_level(id) >= nd.max or not node_available(id):
-		return false
-	return cur[nd.cur] >= node_cost(id) - 1.0e-9
-
-
-func buy(id: String) -> bool:
-	if not can_buy(id):
-		return false
-	var nd: Dictionary = Data.nodes()[id]
-	cur[nd.cur] = N.sub(cur[nd.cur], node_cost(id))
-	levels[id] = node_level(id) + 1
+	cur.coins = N.sub(cur.coins, up_cost(id))
+	run.up[id] = up_lv(id) + 1
 	recompute()
-	bought.emit(id)
+	if not silent:
+		changed.emit()
+	return true
+
+
+func buy_up_n(id: String, n: int) -> int:
+	var k := 0
+	while k < n and buy_up(id, true):
+		k += 1
+	if k > 0:
+		changed.emit()
+	return k
+
+
+func autobuy() -> void:
+	var bought := 0
+	for _i in 20:
+		var best := ""
+		var best_c := 1.0e300
+		for id in Defs.UPGRADE_ORDER:
+			if can_buy_up(id):
+				var c := up_cost(id)
+				if c < best_c:
+					best_c = c
+					best = id
+		if best == "":
+			break
+		buy_up(best, true)
+		bought += 1
+	if bought > 0:
+		changed.emit()
+
+
+# ================================================================== charms
+
+func next_cell_cost() -> float:
+	if cells_bought >= Defs.CELL_COSTS.size():
+		return -1.0
+	return Defs.CELL_COSTS[cells_bought]
+
+
+func buy_cell() -> bool:
+	var c := next_cell_cost()
+	if c < 0.0 or cur.gems < c - 1.0e-9 or cells_open() >= Defs.BOARD_W * Defs.BOARD_H:
+		return false
+	cur.gems = N.sub(cur.gems, c)
+	cells_bought += 1
+	board_changed.emit()
 	changed.emit()
 	return true
 
 
-func buy_max(id: String) -> int:
-	var n := 0
-	while n < 1000 and buy(id):
-		n += 1
-	return n
+func capsule_unlocked(t: String) -> bool:
+	var cp: Dictionary = Defs.CAPSULES[t]
+	return not cp.has("lock") or S.get(cp.lock, 0.0) > 0.0
 
 
-func autobuy(max_buys: int) -> void:
-	for _i in max_buys:
-		var best := ""
-		var best_cost := 1.0e300
-		for id in Data.nodes():
-			var nd: Dictionary = Data.nodes()[id]
-			# Auto-Buy only handles small stat nodes, never unlocks or keystones,
-			# and never spends more than a tenth of what you hold on one level.
-			if nd.tree != "main" or nd.kind != "small":
-				continue
-			if can_buy(id) and node_cost(id) <= cur[nd.cur] - 1.0:
-				# compare costs relative to what the currency holds
-				var rel: float = node_cost(id) - cur[nd.cur]
-				if rel < best_cost:
-					best_cost = rel
-					best = id
-		if best == "":
+func capsule_cost(t: String) -> float:
+	return Defs.CAPSULES[t].cost + int(life.caps.get(t, 0)) * 0.035
+
+
+func can_open(t: String) -> bool:
+	return capsule_unlocked(t) and cur.gems >= capsule_cost(t) - 1.0e-9
+
+
+func open_capsule(t: String) -> Dictionary:
+	if not can_open(t):
+		return {}
+	var cp: Dictionary = Defs.CAPSULES[t]
+	var price := capsule_cost(t)
+	cur.gems = N.sub(cur.gems, price)
+	life.caps[t] = int(life.caps.get(t, 0)) + 1
+	var w: Array = cp.w
+	var total := 0.0
+	for x in w:
+		total += x
+	var pick := rng.randf() * total
+	var r := 0
+	for i in w.size():
+		pick -= w[i]
+		if pick <= 0.0:
+			r = i
+			break
+	var pool := []
+	for id in Defs.CHARM_ORDER:
+		if Defs.CHARMS[id].r == r:
+			pool.append(id)
+	var id: String = pool[rng.randi() % pool.size()]
+	var res := {"id": id, "capsule": t, "new": false, "lv": 1, "up": false, "max": false}
+	if not charms.has(id):
+		charms[id] = {"lv": 1, "xp": 0}
+		res.new = true
+		_auto_place(id)
+	else:
+		var ch: Dictionary = charms[id]
+		if ch.lv >= Defs.CHARM_MAX_LV:
+			res.max = true
+			_gain("gems", price + N.log10(0.3))
+		else:
+			ch.xp += 2 if S.xp > 0.0 else 1
+			while ch.lv < Defs.CHARM_MAX_LV and ch.xp >= Defs.CHARM_XP[ch.lv - 1]:
+				ch.xp -= Defs.CHARM_XP[ch.lv - 1]
+				ch.lv += 1
+				res.up = true
+			if ch.lv >= Defs.CHARM_MAX_LV:
+				ch.xp = 0
+		res.lv = charms[id].lv
+	life.capsules += 1
+	capsule_opened.emit(res)
+	board_changed.emit()
+	changed.emit()
+	return res
+
+
+func _auto_place(id: String) -> void:
+	for c in Defs.CELL_ORDER:
+		if cell_open(c) and board[c] == "":
+			board[c] = id
 			return
-		buy(best)
 
 
-func tree_unlocked(tree: String) -> bool:
-	match tree:
-		"main": return true
-		"fortune": return life.prestiges[0] > 0 or not N.is_zero(cur.fortune)
-		"fate": return life.prestiges[1] > 0 or not N.is_zero(cur.fate)
-		"destiny": return life.prestiges[2] > 0 or not N.is_zero(cur.destiny)
-	return false
+func place(id: String, cell: int) -> void:
+	if not charms.has(id) or not cell_open(cell):
+		return
+	var old := board.find(id)
+	var there: String = board[cell]
+	if old >= 0:
+		board[old] = there
+	board[cell] = id
+	board_changed.emit()
+	changed.emit()
+
+
+func unplace(cell: int) -> void:
+	board[cell] = ""
+	board_changed.emit()
+	changed.emit()
+
+
+func swap_cells(a: int, b: int) -> void:
+	if not cell_open(a) or not cell_open(b):
+		return
+	var t: String = board[a]
+	board[a] = board[b]
+	board[b] = t
+	board_changed.emit()
+	changed.emit()
+
+
+func _shuffle_board() -> void:
+	var open := []
+	var items := []
+	for c in board.size():
+		if cell_open(c):
+			open.append(c)
+			items.append(board[c])
+	items.shuffle()
+	for i in open.size():
+		board[open[i]] = items[i]
+	board_changed.emit()
+	notify.emit("The board shuffles!", Color("ff8ff0"), "1f300")
+
+
+func charm_xp_need(id: String) -> int:
+	var lv := charm_lv(id)
+	if lv <= 0 or lv >= Defs.CHARM_MAX_LV:
+		return 0
+	return Defs.CHARM_XP[lv - 1]
+
+
+# ================================================================== boons
+
+func _offer_draft() -> void:
+	if run.pending <= 0 or not run.draft.is_empty():
+		return
+	run.pending -= 1
+	run.rerolls = int(S.reroll)
+	run.draft = _roll_boons(boon_choices())
+	draft_ready.emit()
+
+
+func _roll_boons(n: int) -> Array:
+	var pool := []
+	var weights := []
+	var has_board: bool = active_cells().size() > 0 or life.capsules > 0
+	for id in Defs.BOONS:
+		var b: Dictionary = Defs.BOONS[id]
+		if id in Defs.BOON_UNIQUE and id in run.boons:
+			continue
+		if b.get("board", false) and not has_board:
+			continue
+		var w: float = Defs.BOON_RARITY[b.r].w
+		if b.r >= 2:
+			w *= 1.0 + S.boonluck
+		pool.append(id)
+		weights.append(w)
+	var out := []
+	for _i in n:
+		if pool.is_empty():
+			break
+		var total := 0.0
+		for w in weights:
+			total += w
+		var x := rng.randf() * total
+		for k in pool.size():
+			x -= weights[k]
+			if x <= 0.0:
+				out.append(pool[k])
+				pool.remove_at(k)
+				weights.remove_at(k)
+				break
+	return out
+
+
+func reroll_draft() -> bool:
+	if run.draft.is_empty() or run.rerolls <= 0:
+		return false
+	run.rerolls -= 1
+	run.draft = _roll_boons(run.draft.size())
+	draft_ready.emit()
+	return true
+
+
+func pick_boon(i: int) -> void:
+	if i < 0 or i >= run.draft.size():
+		return
+	var id: String = run.draft[i]
+	run.boons.append(id)
+	run.draft = []
+	life.boons += 1
+	recompute()
+	var b: Dictionary = Defs.BOONS[id]
+	notify.emit("Boon: %s" % b.name, Defs.BOON_RARITY[b.r].c, b.icon)
+	board_changed.emit()
+	changed.emit()
+	_offer_draft()
+
+
+func _best_boon_index() -> int:
+	var best := 0
+	var br := -1
+	for i in run.draft.size():
+		var r: int = Defs.BOONS[run.draft[i]].r
+		if r > br:
+			br = r
+			best = i
+	return best
+
+
+# ================================================================== omens / stars / buffs
+
+func _tick_omen(delta: float) -> void:
+	if headless or run.trial == "dull":
+		return
+	if omen.id == "":
+		if life.time < 240.0:
+			return
+		omen.timer -= delta
+		if omen.timer <= 0.0:
+			start_omen(Defs.OMEN_ORDER[rng.randi() % Defs.OMEN_ORDER.size()])
+	else:
+		omen.left -= delta
+		if omen.left <= 0.0:
+			omen.id = ""
+			omen.timer = rng.randf_range(240.0, 420.0) / (1.0 + 0.2 * S.omen)
+			life.omens += 1
+			recompute()
+			omen_changed.emit()
+
+
+func start_omen(id: String) -> void:
+	omen.id = id
+	omen.dur = 90.0 * (1.0 + 0.2 * S.omen)
+	omen.left = omen.dur
+	recompute()
+	var o: Dictionary = Defs.OMENS[id]
+	notify.emit("%s: %s" % [o.name, o.desc], o.c, o.icon)
+	omen_changed.emit()
+
+
+func _tick_star(delta: float) -> void:
+	if headless or run.trial == "dull":
+		return
+	if star.active:
+		star.left -= delta
+		if star.left <= 0.0:
+			star.active = false
+			star.timer = _star_interval()
+		return
+	if life.rolls < 60:
+		return
+	star.timer -= delta
+	if star.timer <= 0.0:
+		star.active = true
+		star.left = 7.0
+		star_spawned.emit()
+
+
+func _star_interval() -> float:
+	return rng.randf_range(110.0, 240.0) / (1.0 + 0.25 * S.star)
+
+
+func catch_star() -> Dictionary:
+	if not star.active:
+		return {}
+	star.active = false
+	star.timer = _star_interval()
+	life.stars += 1
+	var m: float = 1.0 + S.star
+	var roll_ := rng.randf()
+	var out := {}
+	if roll_ < 0.35:
+		var amt: float = maxf(income_rate + N.log10(90.0 * m), cur.coins + N.log10(0.15 * m)) if not N.is_zero(income_rate) else N.log10(50.0 * m)
+		_gain("coins", amt)
+		out = {"text": "+%s Coins" % N.fmt(amt), "icon": "1fa99", "c": Color("ffc24a")}
+	elif roll_ < 0.6:
+		var g: float = maxf(gem_rate + N.log10(150.0 * m), N.log10(40.0 * m)) if not N.is_zero(gem_rate) else N.log10(40.0 * m)
+		_gain("gems", g)
+		out = {"text": "+%s Gems" % N.fmt(g), "icon": "1f48e", "c": Color("6fe3ff")}
+	elif roll_ < 0.85:
+		add_buff("star_luck", "Wish", "1f320", {"luck": 4.0}, 45.0 * m)
+		out = {"text": "x4 Luck for %ds" % int(45.0 * m), "icon": "1f340", "c": Color("6ee7a8")}
+	else:
+		add_buff("star_chance", "Starlight Surge", "2728", {"chance": 1.5, "coin": 3.0}, 40.0 * m)
+		out = {"text": "x1.5 charm fire chance and x3 Coins for %ds" % int(40.0 * m), "icon": "2728", "c": Color("ff9ce6")}
+	notify.emit("Shooting star! " + out.text, out.c, out.icon)
+	changed.emit()
+	return out
+
+
+func add_buff(id: String, name: String, icon: String, fx: Dictionary, dur: float) -> void:
+	for b in buffs:
+		if b.id == id:
+			b.left = maxf(b.left, dur)
+			b.dur = maxf(b.dur, dur)
+			recompute()
+			return
+	buffs.append({"id": id, "name": name, "icon": icon, "fx": fx, "left": dur, "dur": dur})
+	recompute()
 
 
 # ================================================================== prestige
 
-func prestige_source(layer: int) -> float:
-	match layer:
-		0: return run.coins
-		1: return asc.fortune
-		2: return trn.fate
-	return N.ZERO
-
-
-func prestige_gain(layer: int) -> float:
-	var L: Dictionary = LAYERS[layer]
-	var src := prestige_source(layer)
-	if src < L.req:
+## Embers work like a running total: everything you earn this Ascension sets how
+## many Embers you deserve, and a Reforge pays out the difference.
+func ember_total() -> float:
+	if N.is_zero(asc.coins) or asc.coins < REFORGE_REQ:
 		return N.ZERO
-	var g: float = (src - L.req) / L.div + stat(L.gain)
-	g = softcap(g)
-	if g < 6.0:
+	return _floor_log(REF_BASE + (asc.coins - REFORGE_REQ) / REF_DIV + S.ember)
+
+
+func reforge_gain() -> float:
+	if run.trial != "" or run.coins < REFORGE_REQ:
+		return N.ZERO
+	var g := N.sub(ember_total(), asc.embers)
+	if g < -1.0e-6 or N.is_zero(g) or g < 0.0 - 1.0e-9:
+		return N.ZERO
+	return _floor_log(g)
+
+
+## Coins needed this Ascension for the next whole Ember.
+func next_ember_coins() -> float:
+	var want := N.add(asc.embers, 0.0) if not N.is_zero(asc.embers) else 0.0
+	want = maxf(want, 0.0)
+	var target := N.log10(floorf(N.val(want)) + 1.0) if want < 15.0 else want + 1.0e-6
+	return REFORGE_REQ + (target - REF_BASE - S.ember) * REF_DIV
+
+
+static func _floor_log(g: float) -> float:
+	if N.is_zero(g):
+		return g
+	if g < 0.0:
+		return N.ZERO
+	if g < 15.0:
 		var v := floorf(pow(10.0, g) + 1.0e-6)
-		return N.of(maxf(v, 1.0))
+		return N.of(v)
 	return g
 
 
-## Prestige gains past 1000 (and again past 1e9) grow at half speed, so
-## stacking resets can't snowball out of control.
-static func softcap(g: float) -> float:
-	if g > 3.0:
-		g = 3.0 + (g - 3.0) * 0.5
-	if g > 6.0:
-		g = 6.0 + (g - 6.0) * 0.5
-	return g
-
-
-func can_prestige(layer: int) -> bool:
-	return not N.is_zero(prestige_gain(layer))
-
-
-func layer_unlocked(layer: int) -> bool:
-	if layer == 0:
-		return true
-	if layer == 1:
-		return life.prestiges[0] >= 1 or life.prestiges[1] > 0
-	return life.prestiges[1] >= 1 or life.prestiges[2] > 0
-
-
-func prestige(layer: int) -> bool:
-	if not can_prestige(layer):
+func reforge() -> bool:
+	var g := reforge_gain()
+	if N.is_zero(g):
 		return false
-	var g := prestige_gain(layer)
-	var L: Dictionary = LAYERS[layer]
-	# income is measured again from scratch, so offline gains follow the new run
+	_gain("embers", g)
+	life.reforges += 1
+	if life.fastest_reforge <= 0.0 or run.time < life.fastest_reforge:
+		life.fastest_reforge = run.time
+	_new_run("")
 	income_rate = N.ZERO
-	income_window = N.ZERO
-	income_acc = 0.0
-	# wipe everything at or below this layer
-	var wipe_trees := ["main"]
-	if layer >= 1:
-		wipe_trees.append("fortune")
-		cur.fortune = N.ZERO
-		asc.fortune = N.ZERO
-	if layer >= 2:
-		wipe_trees.append("fate")
-		cur.fate = N.ZERO
-		trn.fate = N.ZERO
-	for id in levels.keys():
-		if Data.nodes()[id].tree in wipe_trees:
-			levels.erase(id)
-	cur.coins = N.ZERO
-	cur.shards = N.ZERO
-	run = {"coins": N.ZERO, "rolls": 0, "time": 0.0, "best_tier": 0, "best_combo": 0, "best_roll": N.ZERO}
-	buffs.clear()
-	streak = 0
-	charge = 0
-	super_rolls = 0
-	wheel.stacks = {}
-	cards.state = "idle"
-	cards.progress = 0
-	gain(L.gain, g)
-	life.prestiges[layer] += 1
-	recompute()
-	if stat("start") > 0.0:
-		cur.coins = stat("start")
-	if layer >= 1:
-		_offer_systems()
-	prestiged.emit(layer)
-	notify.emit("%s! +%s %s" % [L.name.to_upper(), N.fmt(g), L.gain.capitalize()], L.color)
+	prestiged.emit("reforge")
+	notify.emit("Reforged! +%s Embers" % N.fmt(g), Color("ff8a4c"), "1f525")
 	changed.emit()
-	if not headless:
-		save_game()
+	board_changed.emit()
+	save_game()
 	return true
 
 
-# ================================================================== gear
-
-func _fix_item(it: Dictionary) -> void:
-	it.id = int(it.id)
-	it.rarity = int(it.rarity)
-
-
-func _try_drop(tier: int, manual: bool) -> void:
-	# the cargo bay opens after your first Cash Out
-	if time < float(gear.drop_cd) or life.prestiges[0] < 1:
-		return
-	var p := (0.002 if manual else 0.0002) * (1.0 + tier * 0.4) * (1.0 + stat("drop"))
-	if rng.randf() >= p:
-		return
-	gear.drop_cd = time + 120.0
-	add_item(make_item(tier))
+func forge_cost(id: String) -> float:
+	var f: Dictionary = Defs.FORGE[id]
+	var lv := int(forge.get(id, 0))
+	return f.cost + lv * f.grow + 0.05 * lv * lv
 
 
-func make_item(tier: int, min_rarity: int = 0) -> Dictionary:
-	var weights := []
-	var total := 0.0
-	for r in Data.GEAR_RARITIES.size():
-		var w: float = Data.GEAR_RARITIES[r].weight * pow(1.0 + tier / 10.0, r)
-		if r < min_rarity:
-			w = 0.0
-		weights.append(w)
-		total += w
-	var pick := rng.randf() * total
-	var rarity := 0
-	for r in weights.size():
-		pick -= weights[r]
-		if pick <= 0.0:
-			rarity = r
-			break
-	var slot: String = Data.GEAR_SLOTS[rng.randi() % Data.GEAR_SLOTS.size()]
-	var pool: Array = Data.GEAR_POOLS[slot].duplicate()
-	pool.shuffle()
-	var stats := {}
-	var n: int = Data.GEAR_RARITIES[rarity].affixes
-	for i in n:
-		var key: String = pool[i % pool.size()]
-		var st: Dictionary = Data.GEAR_STATS[key]
-		var q: float = Data.GEAR_QUALITY[rarity] * rng.randf_range(0.6, 1.0)
-		var add: float = st.per * q
-		if st.get("round", false):
-			add = maxf(1.0, roundf(add))
-		if st.kind == "mul":
-			stats[key] = stats.get(key, 1.0) * (1.0 + add)
-		else:
-			stats[key] = stats.get(key, 0.0) + add
-	var top: String = pool[0]
-	var prefixes: Array = Data.GEAR_PREFIX[rarity]
-	var bases: Array = Data.GEAR_BASES[slot]
-	var name := "%s %s %s" % [prefixes[rng.randi() % prefixes.size()], bases[rng.randi() % bases.size()], Data.GEAR_SUFFIX[top]]
-	var it := {"id": int(gear.next_id), "slot": slot, "rarity": rarity, "name": name, "stats": stats, "locked": false}
-	gear.next_id = int(gear.next_id) + 1
-	return it
+func tree_owned(tree: Dictionary, id: String) -> int:
+	return int(tree.get(id, 0))
 
 
-func add_item(it: Dictionary) -> void:
-	gear.found = int(gear.found) + 1
-	if it.rarity <= int(gear.autosalvage):
-		_salvage_value(it)
-		item_dropped.emit(it.merged({"salvaged": true}))
-		return
-	gear.inv.append(it)
-	while gear.inv.size() > Data.GEAR_INV_MAX:
-		var worst := -1
-		for i in gear.inv.size():
-			if gear.inv[i].locked:
-				continue
-			if worst < 0 or item_score(gear.inv[i]) < item_score(gear.inv[worst]):
-				worst = i
-		if worst < 0:
-			break
-		_salvage_value(gear.inv[worst])
-		gear.inv.remove_at(worst)
-	if headless:
-		_auto_equip(it)
-	item_dropped.emit(it)
-	changed.emit()
+func node_available(defs: Dictionary, tree: Dictionary, id: String) -> bool:
+	var req: Array = defs[id].req
+	if req.is_empty():
+		return true
+	for p in req:
+		if int(tree.get(p, 0)) > 0:
+			return true
+	return false
 
 
-func item_score(it: Dictionary) -> float:
-	var sc := 0.0
-	for k in it.stats:
-		var v: float = it.stats[k]
-		if Data.GEAR_STATS[k].kind == "mul":
-			sc += N.log10(v) * (3.0 if k in ["luck", "chance"] else 1.0)
-		else:
-			sc += v * {"quick": 1.0, "streak_cap": 0.01, "offline": 0.5, "drop": 0.5}.get(k, 0.1)
-	return sc
+func can_buy_forge(id: String) -> bool:
+	var f: Dictionary = Defs.FORGE[id]
+	return int(forge.get(id, 0)) < f.max and node_available(Defs.FORGE, forge, id) and cur.embers >= forge_cost(id) - 1.0e-9
 
 
-func _auto_equip(it: Dictionary) -> void:
-	var cur_it: Dictionary = gear.equipped.get(it.slot, {})
-	if cur_it.is_empty() or item_score(it) > item_score(cur_it):
-		equip(it.id)
-
-
-func find_item(id: int) -> int:
-	for i in gear.inv.size():
-		if int(gear.inv[i].id) == id:
-			return i
-	return -1
-
-
-func equip(id: int) -> void:
-	var i := find_item(id)
-	if i < 0:
-		return
-	var it: Dictionary = gear.inv[i]
-	gear.inv.remove_at(i)
-	if gear.equipped.has(it.slot):
-		gear.inv.append(gear.equipped[it.slot])
-	gear.equipped[it.slot] = it
+func buy_forge(id: String) -> bool:
+	if not can_buy_forge(id):
+		return false
+	cur.embers = N.sub(cur.embers, forge_cost(id))
+	forge[id] = int(forge.get(id, 0)) + 1
 	recompute()
+	board_changed.emit()
 	changed.emit()
+	return true
 
 
-func unequip(slot: String) -> void:
-	if not gear.equipped.has(slot):
-		return
-	gear.inv.append(gear.equipped[slot])
-	gear.equipped.erase(slot)
-	recompute()
-	changed.emit()
+func ember_glow_luck() -> float:
+	if asc.is_empty() or N.is_zero(asc.embers) or asc.embers <= 0.0:
+		return 0.0
+	return EMBER_GLOW * maxf(asc.embers, 0.0)
 
 
-func salvage(id: int) -> float:
-	var i := find_item(id)
-	if i < 0 or gear.inv[i].locked:
+func star_glow_luck() -> float:
+	if life.is_empty() or N.is_zero(life.starlight) or life.starlight <= 0.0:
+		return 0.0
+	return STAR_GLOW * maxf(life.starlight, 0.0)
+
+
+func ascend_unlocked() -> bool:
+	return life.ascends > 0 or life.embers >= ASCEND_REQ - 1.0
+
+
+func starlight_total() -> float:
+	if N.is_zero(life.embers) or life.embers < ASCEND_REQ:
 		return N.ZERO
-	var v := _salvage_value(gear.inv[i])
-	gear.inv.remove_at(i)
+	return _floor_log(ASC_BASE + (life.embers - ASCEND_REQ) / ASC_DIV)
+
+
+func ascend_gain() -> float:
+	if run.trial != "" or asc.embers < ASCEND_REQ - 0.5:
+		return N.ZERO
+	var g := N.sub(starlight_total(), life.starlight)
+	if N.is_zero(g) or g < 0.0:
+		return N.ZERO
+	return _floor_log(g)
+
+
+func ascend() -> bool:
+	var g := ascend_gain()
+	if N.is_zero(g):
+		return false
+	_gain("starlight", g)
+	life.ascends += 1
+	var keep := {}
+	if stars.get("eternal", 0) > 0:
+		for id in ["autobuy", "autocaps", "autoboon", "autoreforge", "clock"]:
+			if forge.has(id):
+				keep[id] = forge[id]
+		# their parents too, so the tree stays connected
+		if not keep.is_empty():
+			keep["kindle"] = 1
+	forge = keep
+	cur.embers = N.ZERO
+	asc = {"embers": N.ZERO, "coins": N.ZERO, "time": 0.0}
+	_new_run("")
+	income_rate = N.ZERO
+	prestiged.emit("ascend")
+	notify.emit("Ascended! +%s Starlight" % N.fmt(g), Color("8ff8ff"), "2b50")
 	changed.emit()
-	return v
+	board_changed.emit()
+	save_game()
+	return true
 
 
-func salvage_value(it: Dictionary) -> float:
-	var r: int = it.rarity
-	var flat := float(r + 1) * 1.0 + 1.0
-	var rel: float = cur.shards + N.log10(0.01 * (r + 1)) if not N.is_zero(cur.shards) else N.ZERO
-	return maxf(flat, rel)
+func star_cost(id: String) -> float:
+	var f: Dictionary = Defs.STARS[id]
+	var lv := int(stars.get(id, 0))
+	return f.cost + lv * f.grow + 0.02 * lv * lv
 
 
-func _salvage_value(it: Dictionary) -> float:
-	var v := salvage_value(it)
-	gain("shards", v)
-	return v
+func can_buy_star(id: String) -> bool:
+	var f: Dictionary = Defs.STARS[id]
+	return int(stars.get(id, 0)) < f.max and node_available(Defs.STARS, stars, id) and cur.starlight >= star_cost(id) - 1.0e-9
 
 
-# ================================================================== star systems
-
-func _offer_systems() -> void:
-	var pool: Array = Data.SYSTEM_ORDER.duplicate()
-	pool.erase("home")
-	pool.erase(space.system)
-	pool.shuffle()
-	space.choices = pool.slice(0, 3)
-	if headless:
-		choose_system(space.choices[0])
-	else:
-		system_choice.emit()
-
-
-func choose_system(id: String) -> void:
-	if not Data.SYSTEMS.has(id):
-		return
-	space.system = id
-	space.choices = []
-	life.systems[id] = int(life.systems.get(id, 0)) + 1
+func buy_star(id: String) -> bool:
+	if not can_buy_star(id):
+		return false
+	cur.starlight = N.sub(cur.starlight, star_cost(id))
+	stars[id] = int(stars.get(id, 0)) + 1
 	recompute()
-	var sdef: Dictionary = Data.SYSTEMS[id]
-	notify.emit("Arrived at %s: %s" % [sdef.name, sdef.desc], sdef.color)
+	board_changed.emit()
 	changed.emit()
+	return true
 
 
-func current_system() -> Dictionary:
-	return Data.SYSTEMS.get(space.system, Data.SYSTEMS.home)
+# ================================================================== trials
+
+func trials_unlocked() -> bool:
+	return S.trials > 0.0
 
 
-# ================================================================== events
-
-func _tick_events(delta: float) -> void:
-	if headless or life.rolls < 100:
+func start_trial(id: String) -> void:
+	if not trials_unlocked() or run.trial != "":
 		return
-	if space.event.is_empty():
-		space.event_timer -= delta
-		if space.event_timer <= 0.0:
-			space.event_timer = rng.randf_range(180.0, 360.0)
-			var id: String = Data.EVENT_ORDER[rng.randi() % Data.EVENT_ORDER.size()]
-			space.event = {"id": id, "left": 30.0}
-			event_changed.emit()
-	else:
-		space.event.left -= delta
-		if space.event.left <= 0.0:
-			space.event = {}
-			event_changed.emit()
-
-
-func resolve_event(choice: String) -> Dictionary:
-	if space.event.is_empty():
-		return {}
-	var id: String = space.event.id
-	var ev: Dictionary = Data.EVENTS[id]
-	var opt: Dictionary = ev[choice]
-	var ok := rng.randf() < float(opt.odds)
-	var out: Dictionary = opt.win if ok else opt.get("lose", {"text": "Nothing happens."})
-	_apply_outcome(out, ev.name)
-	life.events[id] = int(life.events.get(id, 0)) + 1
-	space.event = {}
-	event_changed.emit()
+	chaos_acc = 0.0
+	_new_run(id)
+	income_rate = N.ZERO
+	prestiged.emit("trial")
+	var t: Dictionary = Defs.TRIALS[id]
+	notify.emit("Trial started: %s" % t.name, Color("ffc24a"), t.icon)
 	changed.emit()
-	return {"ok": ok, "text": out.get("text", ""), "name": ev.name}
+	board_changed.emit()
 
 
-func _apply_outcome(o: Dictionary, src: String) -> void:
-	if o.has("coins_pct"):
-		var p: float = o.coins_pct
-		if p > 0.0 and not N.is_zero(cur.coins):
-			gain("coins", cur.coins + N.log10(p))
-		elif p < 0.0:
-			cur.coins = cur.coins + N.log10(1.0 + p)
-	if o.has("shards_pct"):
-		var q: float = o.shards_pct
-		if q > 0.0 and not N.is_zero(cur.shards):
-			gain("shards", cur.shards + N.log10(q))
-		elif q < 0.0:
-			cur.shards = cur.shards + N.log10(1.0 + q)
-	if o.has("income_s") and not N.is_zero(income_rate):
-		gain("coins", income_rate + N.log10(o.income_s))
-	super_rolls += int(o.get("super", 0))
-	if o.has("item"):
-		add_item(make_item(int(life.best_tier), int(o.item)))
-	var cols := {"coin": UI_GOLD, "luck": UI_GREEN, "chance": UI_PURPLE, "shard": UI_CYAN}
-	for bk in ["buff_coin", "buff_luck", "buff_chance", "buff_shard"]:
-		if o.has(bk):
-			var ty: String = bk.substr(5)
-			add_buff("ev_" + ty, src, ty, o[bk][0], o[bk][1], cols[ty])
-
-
-# ================================================================== buffs
-
-func add_buff(id: String, name: String, type: String, val: float, dur: float, color: Color) -> void:
-	for b in buffs:
-		if b.id == id:
-			buffs.erase(b)
-			break
-	buffs.append({"id": id, "name": name, "type": type, "val": val, "until": time + dur,
-		"dur": dur, "color": color})
-
-
-# ================================================================== cards
-
-func hand_need() -> int:
-	return maxi(10, 50 - int(stat("card_speed")))
-
-
-func deal_hand() -> void:
-	var deck := []
-	for s in 4:
-		for r in range(2, 15):
-			deck.append({"r": r, "s": s})
-	for k in range(deck.size() - 1, 0, -1):
-		var j := rng.randi() % (k + 1)
-		var t = deck[k]
-		deck[k] = deck[j]
-		deck[j] = t
-	cards.hand = deck.slice(0, 5)
-	cards.deck = deck.slice(5)
-	cards.held = [false, false, false, false, false]
-	cards.state = "dealt"
-	cards.timer = 12.0
-	cards.progress = 0
-	hand_dealt.emit()
-
-
-func toggle_hold(i: int) -> void:
-	if cards.state == "dealt":
-		cards.held[i] = not cards.held[i]
-
-
-func draw_hand() -> void:
-	if cards.state != "dealt":
+func leave_trial() -> void:
+	if run.trial == "":
 		return
-	for i in 5:
-		if not cards.held[i] and not cards.deck.is_empty():
-			cards.hand[i] = cards.deck.pop_back()
-	resolve_hand()
-
-
-func resolve_hand() -> void:
-	var rank := eval_hand(cards.hand)
-	var mult: float = Data.HAND_MULTS[rank] * N.val(stat("hand_mult"))
-	var dur := stat("hand_dur")
-	add_buff("cards", Data.HAND_NAMES[rank], "coin", mult, dur, Color("ff6f88"))
-	cards.state = "idle"
-	cards.last = {"rank": rank, "mult": mult, "hand": cards.hand.duplicate()}
-	life.hands += 1
-	if rank > life.best_hand:
-		life.best_hand = rank
-	hand_resolved.emit(cards.last)
-
-
-## Holds the cards most likely to make a good hand.
-func auto_hold() -> void:
-	var hand: Array = cards.hand
-	var counts := {}
-	var suits := {}
-	for c in hand:
-		counts[c.r] = counts.get(c.r, 0) + 1
-		suits[c.s] = suits.get(c.s, 0) + 1
-	var held := [false, false, false, false, false]
-	var current := eval_hand(hand)
-	if current >= 4:  # straight or better: keep all
-		held = [true, true, true, true, true]
-	else:
-		var flush_suit := -1
-		for s in suits:
-			if suits[s] >= 4:
-				flush_suit = s
-		var any := false
-		for i in 5:
-			if counts[hand[i].r] >= 2:
-				held[i] = true
-				any = true
-		if not any and flush_suit >= 0:
-			for i in 5:
-				held[i] = hand[i].s == flush_suit
-		elif not any:
-			for i in 5:
-				held[i] = hand[i].r >= 11
-	cards.held = held
-
-
-static func eval_hand(hand: Array) -> int:
-	var ranks := []
-	var suits := {}
-	var counts := {}
-	for c in hand:
-		ranks.append(c.r)
-		suits[c.s] = true
-		counts[c.r] = counts.get(c.r, 0) + 1
-	ranks.sort()
-	var flush := suits.size() == 1
-	var straight: bool = counts.size() == 5 and (ranks[4] - ranks[0] == 4 or ranks == [2, 3, 4, 5, 14])
-	var groups: Array = counts.values()
-	groups.sort()
-	groups.reverse()
-	if straight and flush:
-		return 9 if ranks[0] == 10 else 8
-	if groups[0] == 4:
-		return 7
-	if groups[0] == 3 and groups[1] == 2:
-		return 6
-	if flush:
-		return 5
-	if straight:
-		return 4
-	if groups[0] == 3:
-		return 3
-	if groups[0] == 2 and groups[1] == 2:
-		return 2
-	if groups[0] == 2:
-		return 1
-	return 0
-
-
-# ================================================================== slots
-
-func slot_interval() -> float:
-	return maxf(4.0, 20.0 - stat("slot_speed"))
-
-
-func slot_pick() -> int:
-	var luck := stat("slot_luck")
-	var total := 0.0
-	var ws := []
-	for i in Data.SLOT_SYMBOLS.size():
-		var w: float = Data.SLOT_SYMBOLS[i].w * pow(1.0 + luck, i * 0.5)
-		ws.append(w)
-		total += w
-	var x := rng.randf() * total
-	for i in ws.size():
-		x -= ws[i]
-		if x <= 0.0:
-			return i
-	return ws.size() - 1
-
-
-func spin_slots() -> void:
-	slots.timer = slot_interval()
-	var reels := [slot_pick(), slot_pick(), slot_pick()]
-	slots.reels = reels
-	life.spins += 1
-	var result := {"reels": reels, "match": 0, "name": "", "symbol": ""}
-	var sm := N.val(stat("slot_mult"))
-	if reels[0] == reels[1] and reels[1] == reels[2]:
-		var sym: Dictionary = Data.SLOT_SYMBOLS[reels[0]]
-		var p: Dictionary = Data.SLOT_PAYOUTS[sym.id]
-		result.match = 3
-		result.name = p.name
-		result.symbol = sym.id
-		# coin and combo payouts scale fully with slot power; luck and chance only gently
-		var soft := 1.0 + 0.25 * N.log10(sm)
-		match p.type:
-			"coin", "combo":
-				add_buff("slot_" + sym.id, p.name, p.type, 1.0 + (p.val - 1.0) * sm, p.dur, sym.color)
-			"chance", "luck":
-				add_buff("slot_" + sym.id, p.name, p.type, p.val * soft, p.dur, sym.color)
-			"super":
-				super_rolls += int(p.val)
-			"shards":
-				gain("shards", N.log10(p.val * sm) + stat("shard"))
-		if sym.id == "seven":
-			life.jackpots += 1
-	elif reels[0] == reels[1] or reels[1] == reels[2] or reels[0] == reels[2]:
-		result.match = 2
-		result.name = "Pair"
-		add_buff("slot_pair", "Slot Pair", "coin", 1.0 + 1.0 * sm, 15.0, Color("ffc65c"))
-	slots.last = result
-	slot_spun.emit(result)
-
-
-# ================================================================== wheel
-
-func wheel_interval() -> float:
-	return maxf(8.0, 45.0 - stat("wheel_speed"))
-
-
-func wheel_size() -> int:
-	return 6 + int(stat("wheel_slots"))
-
-
-func ensure_wheel_size() -> void:
-	var n := wheel_size()
-	while wheel.segments.size() < n:
-		wheel.segments.append(Data.WHEEL_ORDER[wheel.segments.size() % (Data.WHEEL_ORDER.size() - 1)])
-	while wheel.segments.size() > n:
-		wheel.segments.pop_back()
-
-
-func cycle_segment(i: int) -> void:
-	var t: String = wheel.segments[i]
-	var k := Data.WHEEL_ORDER.find(t)
-	wheel.segments[i] = Data.WHEEL_ORDER[(k + 1) % Data.WHEEL_ORDER.size()]
+	_new_run("")
+	income_rate = N.ZERO
+	prestiged.emit("trial")
 	changed.emit()
+	board_changed.emit()
 
 
-func spin_wheel(depth: int = 0) -> void:
-	ensure_wheel_size()
-	wheel.timer = wheel_interval()
-	var idx: int = rng.randi() % wheel.segments.size()
-	var t: String = wheel.segments[idx]
-	wheel.last = idx
-	life.wheel_spins += 1
-	if t != "respin":
-		wheel.stacks[t] = wheel.stacks.get(t, 0) + 1
+func _complete_trial() -> void:
+	var id: String = run.trial
+	trials_done[id] = true
+	var t: Dictionary = Defs.TRIALS[id]
+	_new_run("")
+	income_rate = N.ZERO
+	notify.emit("Trial complete: %s! Reward: %s" % [t.name, t.rdesc], Color("ffc24a"), "1f3c6")
+	prestiged.emit("trial_done")
+	changed.emit()
+	board_changed.emit()
+	save_game()
+
+
+# ================================================================== feats
+
+func feat_progress(f: Dictionary) -> float:
+	match f.type:
+		"rolls": return life.rolls
+		"best_tier": return life.best_tier
+		"best_mut": return life.best_mut
+		"best_combo": return life.best_combo
+		"charms": return charms.size()
+		"charm_lv":
+			var m := 0
+			for id in charms:
+				m = maxi(m, int(charms[id].lv))
+			return m
+		"capsules": return life.capsules
+		"run_coins": return maxf(life.best_run, 0.0)
+		"reforges": return life.reforges
+		"ascends": return life.ascends
+		"trials": return trials_done.size()
+		"stars": return life.stars
+		"boons": return life.boons
+		"omens": return life.omens
+		"index": return index.size()
+		"cells": return cells_open()
+	return 0.0
+
+
+func check_feats() -> void:
+	var any := false
+	for f in Defs.feats():
+		if feats.has(f.id):
+			continue
+		if feat_progress(f) >= f.target:
+			feats[f.id] = true
+			any = true
+			feat_unlocked.emit(f.id)
+	if any:
 		recompute()
-	wheel_spun.emit({"index": idx, "type": t, "depth": depth})
-	if t == "respin" and depth < 2:
-		spin_wheel(depth + 1)
+		changed.emit()
 
 
 # ================================================================== save
 
 func to_dict() -> Dictionary:
 	return {
-		"version": SAVE_VERSION, "saved_at": Time.get_unix_time_from_system(),
-		"cur": cur, "levels": levels, "time": time, "streak": streak, "charge": charge,
-		"super_rolls": super_rolls, "run": run, "asc": asc, "trn": trn, "life": life,
-		"settings": settings, "cards": {"progress": cards.progress}, "wheel": wheel,
-		"income_rate": income_rate, "space": space, "gear": gear,
+		"version": SAVE_VERSION, "saved_at": Time.get_unix_time_from_system(), "cur": cur,
+		"run": run, "charms": charms, "board": board, "cells_bought": cells_bought, "forge": forge,
+		"stars": stars, "trials_done": trials_done, "feats": feats, "index": index, "life": life,
+		"asc": asc, "omen": omen, "star": {"timer": star.timer}, "buffs": buffs,
+		"settings": settings, "seen": seen, "time": time, "income_rate": income_rate,
+		"gem_rate": gem_rate,
 	}
 
 
 func save_game() -> void:
 	if headless:
 		return
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.copy_absolute(ProjectSettings.globalize_path(SAVE_PATH), ProjectSettings.globalize_path(BACKUP_PATH))
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(to_dict()))
 
 
-func load_game() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
-		return
-	var txt := FileAccess.get_file_as_string(SAVE_PATH)
+func export_string() -> String:
+	return "LF2:" + Marshalls.utf8_to_base64(JSON.stringify(to_dict()))
+
+
+func import_string(s: String) -> bool:
+	s = s.strip_edges()
+	if not s.begins_with("LF2:"):
+		return false
+	var txt := Marshalls.base64_to_utf8(s.substr(4))
 	var d = JSON.parse_string(txt)
 	if typeof(d) != TYPE_DICTIONARY:
+		return false
+	new_game()
+	_apply_save(d, false)
+	save_game()
+	prestiged.emit("load")
+	changed.emit()
+	board_changed.emit()
+	return true
+
+
+func load_game() -> void:
+	var path := SAVE_PATH
+	if not FileAccess.file_exists(path):
 		return
-	if int(d.get("version", 0)) < SAVE_VERSION:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	var d = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(d) != TYPE_DICTIONARY and FileAccess.file_exists(BACKUP_PATH):
+		d = JSON.parse_string(FileAccess.get_file_as_string(BACKUP_PATH))
+	if typeof(d) != TYPE_DICTIONARY:
 		return
+	_apply_save(d, true)
+
+
+func _apply_save(d: Dictionary, offline: bool) -> void:
 	_merge(cur, d.get("cur", {}))
-	levels = {}
-	var lv: Dictionary = d.get("levels", {})
-	for k in lv:
-		if Data.nodes().has(k):
-			levels[k] = int(lv[k])
-	time = float(d.get("time", 0.0))
-	streak = int(d.get("streak", 0))
-	charge = int(d.get("charge", 0))
-	super_rolls = int(d.get("super_rolls", 0))
-	_merge(run, d.get("run", {}))
-	run.rolls = int(run.rolls)
-	run.best_tier = int(run.best_tier)
-	run.best_combo = int(run.best_combo)
-	_merge(asc, d.get("asc", {}))
-	_merge(trn, d.get("trn", {}))
+	var r: Dictionary = d.get("run", {})
+	_merge(run, r)
+	for k in ["rolls", "best_tier", "boon_n", "pending", "rerolls", "snow", "momentum", "chronos", "best_combo"]:
+		run[k] = int(run[k])
+	var up := {}
+	for k in run.up:
+		if Defs.UPGRADES.has(k):
+			up[k] = int(run.up[k])
+	run.up = up
+	run.boons = run.boons.filter(func(b): return Defs.BOONS.has(b))
+	run.draft = run.draft.filter(func(b): return Defs.BOONS.has(b))
+	var rec := []
+	for t in run.recent:
+		rec.append(int(t))
+	run.recent = rec
+	if run.trial != "" and not Defs.TRIALS.has(run.trial):
+		run.trial = ""
+	charms = {}
+	var ch: Dictionary = d.get("charms", {"shamrock": {"lv": 1, "xp": 0}})
+	for k in ch:
+		if Defs.CHARMS.has(k):
+			charms[k] = {"lv": int(ch[k].lv), "xp": int(ch[k].xp)}
+	var b: Array = d.get("board", [])
+	for i in mini(b.size(), board.size()):
+		board[i] = b[i] if (b[i] is String and charms.has(b[i])) else ""
+	cells_bought = int(d.get("cells_bought", 0))
+	forge = _ints(d.get("forge", {}), Defs.FORGE)
+	stars = _ints(d.get("stars", {}), Defs.STARS)
+	trials_done = {}
+	for k in d.get("trials_done", {}):
+		if Defs.TRIALS.has(k):
+			trials_done[k] = true
+	feats = {}
+	for k in d.get("feats", {}):
+		feats[k] = true
+	index = {}
+	for k in d.get("index", {}):
+		index[k] = true
 	_merge(life, d.get("life", {}))
-	_merge(space, d.get("space", {}))
-	if not Data.SYSTEMS.has(space.system):
-		space.system = "home"
-	space.event = {}
-	_merge(gear, d.get("gear", {}))
-	gear.next_id = int(gear.next_id)
-	gear.autosalvage = int(gear.autosalvage)
-	gear.found = int(gear.found)
-	for it in gear.inv:
-		_fix_item(it)
-	for sl in gear.equipped:
-		_fix_item(gear.equipped[sl])
-	for k in ["rolls", "best_tier", "best_combo", "hands", "best_hand", "spins", "jackpots", "wheel_spins"]:
+	for k in ["rolls", "manual", "best_tier", "best_mut", "best_combo", "capsules", "reforges", "ascends", "stars", "boons", "omens", "fires", "free_rolls"]:
 		life[k] = int(life[k])
-	for i in life.tiers.size():
-		life.tiers[i] = int(life.tiers[i])
-	while life.tiers.size() < Data.TIERS.size():
-		life.tiers.append(0)
-	for i in 3:
-		life.prestiges[i] = int(life.prestiges[i])
-	for k in life.mods:
-		life.mods[k] = int(life.mods[k])
+	var lt := []
+	for i in Defs.RARITIES.size():
+		lt.append(int(life.tiers[i]) if i < life.tiers.size() else 0)
+	life.tiers = lt
+	var lm := []
+	for i in Defs.MUTATIONS.size():
+		lm.append(int(life.muts[i]) if i < life.muts.size() else 0)
+	life.muts = lm
+	_merge(asc, d.get("asc", {}))
+	_merge(omen, d.get("omen", {}))
+	if omen.id != "" and not Defs.OMENS.has(omen.id):
+		omen.id = ""
+	star.timer = float(d.get("star", {}).get("timer", 150.0))
+	buffs = []
+	for bf in d.get("buffs", []):
+		if bf is Dictionary and bf.has("fx"):
+			buffs.append(bf)
 	_merge(settings, d.get("settings", {}))
-	cards.progress = int(d.get("cards", {}).get("progress", 0))
-	var w: Dictionary = d.get("wheel", {})
-	if w.has("segments"):
-		wheel.segments = w.segments
-	if w.has("stacks"):
-		wheel.stacks = {}
-		for k in w.stacks:
-			wheel.stacks[k] = int(w.stacks[k])
+	settings.reveal_min = int(settings.reveal_min)
+	seen = d.get("seen", {})
+	time = float(d.get("time", 0.0))
 	income_rate = float(d.get("income_rate", N.ZERO))
+	gem_rate = float(d.get("gem_rate", N.ZERO))
 	recompute()
-	# offline progress
-	var away := Time.get_unix_time_from_system() - float(d.get("saved_at", Time.get_unix_time_from_system()))
-	away = clampf(away, 0.0, 86400.0)
-	if away > 60.0 and not N.is_zero(income_rate):
-		var earned := income_rate + N.log10(away * stat("offline"))
-		gain("coins", earned)
-		offline_report = {"away": away, "coins": earned}
+	if offline:
+		var away: float = Time.get_unix_time_from_system() - float(d.get("saved_at", Time.get_unix_time_from_system()))
+		_offline(clampf(away, 0.0, OFFLINE_CAP))
+
+
+func _offline(away: float) -> void:
+	if away < 60.0:
+		return
+	var eff := 0.5
+	var rep := {"away": away, "coins": N.ZERO, "gems": N.ZERO, "rolls": 0, "best": -1, "found": []}
+	if not N.is_zero(income_rate):
+		rep.coins = income_rate + N.log10(away * eff)
+		_gain("coins", rep.coins)
+	if not N.is_zero(gem_rate):
+		rep.gems = gem_rate + N.log10(away * eff)
+		_gain("gems", rep.gems)
+	var r := rps()
+	if r > 0.0 and settings.auto_on:
+		var n := r * away * eff
+		rep.rolls = int(n)
+		var odds := tier_odds(luck_log())
+		for t in range(Defs.TOP, -1, -1):
+			var expct: float = odds[t] * n
+			var hits := 0
+			if expct >= 1.0:
+				hits = int(expct)
+			elif rng.randf() < expct:
+				hits = 1
+			if hits > 0:
+				life.tiers[t] += hits
+				life.rolls += hits
+				if rep.best < 0:
+					rep.best = t
+				if not index.has("%d:0" % t):
+					index["%d:0" % t] = true
+					rep.found.append(t)
+				life.best_tier = maxi(life.best_tier, t)
+	omen.left = minf(float(omen.left), 0.0) if omen.id != "" else 0.0
+	if omen.id != "":
+		omen.id = ""
+	recompute()
+	offline_report = rep
+
+
+func _ints(from: Dictionary, defs: Dictionary) -> Dictionary:
+	var out := {}
+	for k in from:
+		if defs.has(k):
+			out[k] = int(from[k])
+	return out
 
 
 func _merge(into: Dictionary, from: Dictionary) -> void:
@@ -1296,11 +1696,15 @@ func _merge(into: Dictionary, from: Dictionary) -> void:
 
 
 func hard_reset() -> void:
+	for p in [SAVE_PATH, BACKUP_PATH]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	var keep_settings := settings.duplicate()
 	new_game()
-	if FileAccess.file_exists(SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	settings = keep_settings
+	prestiged.emit("reset")
 	changed.emit()
-	prestiged.emit(-1)
+	board_changed.emit()
 
 
 func _notification(what: int) -> void:

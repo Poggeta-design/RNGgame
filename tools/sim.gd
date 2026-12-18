@@ -1,103 +1,186 @@
 extends SceneTree
 ## Headless balance simulator.
-## Run: godot --headless -s tools/sim.gd -- [hours] [seed]
-## Plays the game with a simple greedy strategy and prints progress milestones.
+## Run: godot --headless -s tools/sim.gd -- [hours] [seed] [clicks_per_sec]
+## Plays with a simple greedy strategy and prints when each milestone happens.
 
 var g
+var hours := 3.0
+var cps := 2.0
+var ms := {}
+var t := 0.0
 
 
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
-	var hours := float(args[0]) if args.size() > 0 else 6.0
+	if args.size() > 0:
+		hours = float(args[0])
 	var seed_ := int(args[1]) if args.size() > 1 else 1
+	if args.size() > 2:
+		cps = float(args[2])
 	g = load("res://scripts/core/game.gd").new()
 	g.headless = true
 	root.add_child(g)
 	g.rng.seed = seed_
 	g.new_game()
-	g.settings.autoprestige = false
+	g.rolled.connect(_on_roll)
 	var dt := 0.1
-	var t := 0.0
-	var manual_acc := 0.0
-	var buy_acc := 0.0
-	var report_acc := 0.0
-	var next_report := 60.0
-	var milestones := {}
+	var click_acc := 0.0
+	var act_acc := 0.0
+	var rep := 0.0
 	var end := hours * 3600.0
 	while t < end:
 		t += dt
 		g.tick(dt)
-		# a player clicking ~4 times a second while active
-		g.try_manual_roll()
-		if g.cards.state == "dealt" and g.cards.timer < 10.0:
-			g.auto_hold()
-			g.draw_hand()
-		buy_acc += dt
-		if buy_acc >= 1.0:
-			buy_acc = 0.0
-			greedy_buy()
-			try_prestige(milestones, t)
-		for i in Data.TIERS.size():
-			var key := "tier_%d" % i
-			if g.life.best_tier >= i and not milestones.has(key):
-				milestones[key] = t
-				print("[%s] first %s" % [N.fmt_time(t), Data.TIERS[i].name])
-		report_acc += dt
-		if t >= next_report:
-			next_report *= 1.6
-			print("[%s] coins %s | run %s | luck %.2f | rps %.1f | nodes %d | fortune %s fate %s destiny %s | prest %s" % [
-				N.fmt_time(t), N.fmt(g.cur.coins), N.fmt(g.run.coins), g.luck_now(), g.auto_rps(),
-				g.levels.size(), N.fmt(g.cur.fortune), N.fmt(g.cur.fate), N.fmt(g.cur.destiny), str(g.life.prestiges)])
-	print("done. best tier %s, best combo %d, rolls %d" % [Data.TIERS[g.life.best_tier].name, g.life.best_combo, g.life.rolls])
+		click_acc += dt * cps
+		while click_acc >= 1.0:
+			click_acc -= 1.0
+			g.try_manual_roll()
+		act_acc += dt
+		if act_acc >= 1.0:
+			act_acc = 0.0
+			act()
+		rep += dt
+		if OS.has_environment("SIMDBG") and fmod(t, 3.0) < dt:
+			print("%.0f coins %s gems %s luck %s Scoin %.2f Sgem %.2f boons %s up %s cells %d charms %d rolls %d" % [t, N.fmt(g.cur.coins), N.fmt(g.cur.gems), N.fmt(g.luck_log()), g.S.coin, g.S.gem, str(g.run.boons), str(g.run.up), g.cells_open(), g.charms.size(), g.run.rolls])
+		if rep >= 600.0:
+			rep = 0.0
+			report()
+	report()
+	print("--- milestones ---")
+	var keys := ms.keys()
+	keys.sort_custom(func(a, b): return ms[a] < ms[b])
+	for k in keys:
+		print("%8s  %s" % [N.fmt_time(ms[k]), k])
 	quit()
 
 
-func greedy_buy() -> void:
-	for _i in 30:
+var shown := 0
+func _on_roll(r: Dictionary) -> void:
+	if OS.has_environment("SIMROLL") and r.coins > 15.0 and shown < 6:
+		shown += 1
+		var txt := []
+		for e in r.seq:
+			txt.append("%s:%s" % [e.id, e.text])
+		print("BIG ROLL t=%.0f tier %s nat %s mut %d coins %s base %.1f add %.1f mult %.1f combo %.1f count %d luck %.1f Scoin %.1f bonus %.1f piggy %s | %s" % [t, Defs.rarity_name(r.tier), Defs.rarity_name(r.natural), r.mut, N.fmt(r.coins), r.base, r.add, r.mult, r.combo, r.count, r.luck, g.S.coin, r.bonus, N.fmt(r.piggy), " ".join(txt)])
+		print("   board ", g.board, " boons ", g.run.boons, " snow ", g.run.snow, " mom ", g.run.momentum)
+
+
+func mark(k: String) -> void:
+	if not ms.has(k):
+		ms[k] = t
+
+
+func act() -> void:
+	# boons: take the rarest
+	while not g.run.draft.is_empty():
+		g.pick_boon(g._best_boon_index())
+		mark("first boon")
+	# upgrades: cheapest first
+	for _i in 50:
 		var best := ""
-		var best_rel := 1.0e300
-		for id in Data.nodes():
-			var nd: Dictionary = Data.nodes()[id]
-			if not g.tree_unlocked(nd.tree) or nd.kind == "keystone":
-				continue
-			if g.can_buy(id):
-				var rel: float = g.node_cost(id) - g.cur[nd.cur]
-				# unlock nodes first
-				if nd.kind == "notable":
-					rel -= 5.0
-				if rel < best_rel:
-					best_rel = rel
-					best = id
+		var bc := 1.0e300
+		for id in Defs.UPGRADE_ORDER:
+			if g.can_buy_up(id) and g.up_cost(id) < bc:
+				bc = g.up_cost(id)
+				best = id
+		if best == "":
+			break
+		g.buy_up(best, true)
+		if best == "auto":
+			mark("auto-roller")
+	# cells vs capsules
+	var full := true
+	for c in Defs.CELL_ORDER.slice(0, g.cells_open()):
+		if g.board[c] == "":
+			full = false
+	var cc: float = g.next_cell_cost()
+	if full and cc > 0.0 and g.cur.gems >= cc:
+		g.buy_cell()
+		mark("cell %d" % g.cells_open())
+	for t_ in ["mythic", "astral", "basic"]:
+		while g.can_open(t_):
+			var r: Dictionary = g.open_capsule(t_)
+			mark("first capsule")
+			if r.new:
+				mark("charm x%d" % g.charms.size())
+				if g.board.find(r.id) < 0:
+					_replace_weakest(r.id)
+	# prestige
+	var gain: float = g.reforge_gain()
+	if not N.is_zero(gain):
+		var earned := N.add(g.asc.embers, 0.0)
+		var good: bool = (N.is_zero(earned) and g.run.time > 60.0) or gain >= earned or (g.run.time > 900.0 and gain >= earned - 1.0)
+		if good and g.run.rolls > 50:
+			print("[%s] Reforge #%d  +%s embers  (run %s, best %s)" % [N.fmt_time(t), g.life.reforges + 1, N.fmt(gain), N.fmt_time(g.run.time), Defs.rarity_name(g.run.best_tier)])
+			g.reforge()
+			mark("reforge %d" % g.life.reforges)
+			_spend_forge()
+			if OS.has_environment("SIMFORGE"):
+				print("   forge ", g.forge, " Scoin %.1f luck %.1f ember %.1f" % [g.S.coin, g.S.luck, g.S.ember])
+	var ag: float = g.ascend_gain()
+	if not N.is_zero(ag):
+		var so := N.add(g.life.starlight, 0.0)
+		if N.is_zero(so) or ag >= so:
+			print("[%s] ASCEND #%d +%s starlight" % [N.fmt_time(t), g.life.ascends + 1, N.fmt(ag)])
+			g.ascend()
+			mark("ascend %d" % g.life.ascends)
+			_spend_stars()
+			_spend_forge()
+	if g.trials_unlocked() and g.run.trial == "":
+		pass
+	for i in Defs.RARITIES.size():
+		if g.life.tiers[i] > 0:
+			mark("tier %02d %s" % [i, Defs.rarity_name(i)])
+	g.check_feats()
+
+
+func _replace_weakest(id: String) -> void:
+	var worst := -1
+	var wr := 99
+	for c in Defs.CELL_ORDER.slice(0, g.cells_open()):
+		var cid: String = g.board[c]
+		if cid == "":
+			g.place(id, c)
+			return
+		var r: int = Defs.CHARMS[cid].r
+		if r < wr:
+			wr = r
+			worst = c
+	if worst >= 0 and wr < Defs.CHARMS[id].r:
+		g.place(id, worst)
+
+
+func _spend_forge() -> void:
+	for _i in 200:
+		var best := ""
+		var bc := 1.0e300
+		for id in Defs.FORGE:
+			if g.can_buy_forge(id) and g.forge_cost(id) < bc:
+				bc = g.forge_cost(id)
+				best = id
 		if best == "":
 			return
-		g.buy(best)
+		g.buy_forge(best)
+		if best in ["autobuy", "autocaps"]:
+			g.settings.autobuy = true
 
 
-func try_prestige(milestones: Dictionary, t: float) -> void:
-	for layer in [2, 1, 0]:
-		if not g.layer_unlocked(layer) or not g.can_prestige(layer):
-			continue
-		var gain: float = g.prestige_gain(layer)
-		var have: float = g.cur[g.LAYERS[layer].gain]
-		var ok := false
-		if layer > 0 and gain < 1.0:
-			ok = false  # wait for at least 10 of the higher currency
-		elif N.is_zero(have):
-			ok = true
-		elif gain >= have + N.log10(2.0):
-			ok = true
-		elif layer == 0 and g.run.time > 600.0 and gain >= have - 0.5:
-			ok = true  # a patient player cashes out after a while even for smaller gains
-		if ok:
-			var key := "layer_%d_%d" % [layer, g.life.prestiges[layer]]
-			if not milestones.has(key):
-				milestones[key] = t
-			print("[%s] PRESTIGE %s +%s (run %s)" % [N.fmt_time(t), g.LAYERS[layer].name, N.fmt(gain), N.fmt_time(g.run.time)])
-			print("      coinstat %.1f buffcoin %.1f combo %.1f power %.2f chance %.2f luck %.2f mods %d hand %s best %.1f" % [g.stat("coin"), g.buff_sum("coin"), g.stat("combo"), g.stat("power"), g.stat("chance"), g.luck_now(), g.owned_mods().size(), str(g.cards.last.get("rank", -1)), g.life.best_roll])
-			var parts := []
-			for id in g.levels:
-				if Data.nodes()[id].tree != "main":
-					parts.append("%s:%d" % [id, g.levels[id]])
-			print("      ", ", ".join(parts))
-			g.prestige(layer)
+func _spend_stars() -> void:
+	for _i in 200:
+		var best := ""
+		var bc := 1.0e300
+		for id in Defs.STARS:
+			if g.can_buy_star(id) and g.star_cost(id) < bc:
+				bc = g.star_cost(id)
+				best = id
+		if best == "":
 			return
+		g.buy_star(best)
+
+
+func report() -> void:
+	var ll: float = g.luck_log()
+	print("[%s] coins %s (run %s) gems %s embers %s (life %s) star %s | luck x%s rps %.1f | best %s | cells %d charms %d | boons %d | upg %s" % [
+		N.fmt_time(t), N.fmt(g.cur.coins), N.fmt(g.run.coins), N.fmt(g.cur.gems), N.fmt(g.cur.embers), N.fmt(g.life.embers),
+		N.fmt(g.cur.starlight), N.fmt(ll), g.rps(), Defs.rarity_name(g.life.best_tier), g.cells_open(),
+		g.charms.size(), g.run.boons.size(), str(g.run.up)])

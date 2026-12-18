@@ -1,6 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-<defs><radialGradient id="g" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#ff4fd8"/><stop offset="1" stop-color="#2a0a4a"/></radialGradient></defs>
-<rect width="128" height="128" rx="24" fill="#0b0418"/>
-<rect x="24" y="24" width="80" height="80" rx="16" fill="url(#g)" stroke="#5ff7ff" stroke-width="5" transform="rotate(12 64 64)"/>
-<circle cx="48" cy="50" r="8" fill="#fff"/><circle cx="80" cy="50" r="8" fill="#fff"/><circle cx="64" cy="66" r="8" fill="#ffe14f"/><circle cx="48" cy="82" r="8" fill="#fff"/><circle cx="80" cy="82" r="8" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<defs>
+<radialGradient id="bg" cx="50%" cy="45%" r="70%"><stop offset="0" stop-color="#2a1a52"/><stop offset="1" stop-color="#07050f"/></radialGradient>
+<radialGradient id="core" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.35" stop-color="#fff2c4"/><stop offset="1" stop-color="#ffcf6b" stop-opacity="0"/></radialGradient>
+<linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe7a6"/><stop offset="1" stop-color="#e0a43a"/></linearGradient>
+</defs>
+<rect width="256" height="256" rx="52" fill="url(#bg)"/>
+<circle cx="128" cy="128" r="92" fill="none" stroke="url(#gold)" stroke-width="8"/>
+<circle cx="128" cy="128" r="74" fill="none" stroke="#ffcf6b" stroke-opacity="0.45" stroke-width="3"/>
+<polygon points="128,62 185,160 71,160" fill="none" stroke="url(#gold)" stroke-width="8" stroke-linejoin="round"/>
+<polygon points="128,194 71,96 185,96" fill="none" stroke="#a98bff" stroke-opacity="0.7" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="128" cy="128" r="46" fill="url(#core)"/>
+<circle cx="128" cy="128" r="14" fill="#ffffff"/>
+<circle cx="196" cy="62" r="5" fill="#bfe9ff"/><circle cx="60" cy="200" r="4" fill="#bfe9ff"/><circle cx="206" cy="190" r="3" fill="#ff8ff0"/>
 </svg>

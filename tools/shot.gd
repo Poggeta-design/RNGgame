@@ -1,9 +1,12 @@
 extends SceneTree
 ## Screenshot harness used during development:
-## xvfb-run godot -s tools/shot.gd -- <out_dir> [scenario]
+## xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-driver opengl3 -s tools/shot.gd -- <out_dir> <scenario>
+## Scenarios: fresh, early, mid, late, modals
 
 var out := "/tmp/shots"
 var scenario := "early"
+var G
+var main
 
 
 func _initialize() -> void:
@@ -13,7 +16,7 @@ func _initialize() -> void:
 	if args.size() > 1:
 		scenario = args[1]
 	DirAccess.make_dir_recursive_absolute(out)
-	create_timer(120.0).timeout.connect(func():
+	create_timer(150.0).timeout.connect(func():
 		print("watchdog quit")
 		quit(1))
 	run.call_deferred()
@@ -23,7 +26,7 @@ func snap(name: String) -> void:
 	await process_frame
 	await process_frame
 	var img := root.get_texture().get_image()
-	img.save_png("%s/%s.png" % [out, name])
+	img.save_png("%s/%s_%s.png" % [out, scenario, name])
 	print("saved ", name)
 
 
@@ -31,140 +34,153 @@ func wait(sec: float) -> void:
 	await create_timer(sec).timeout
 
 
-func run() -> void:
-	var G = root.get_node("Game")
+func setup_state() -> void:
 	G.new_game()
 	G.rng.seed = 7
-	if scenario == "late":
-		G.cur.coins = 30.0
-		G.cur.shards = 8.0
-		G.cur.fortune = 6.0
-		G.cur.fate = 4.0
-		G.cur.destiny = 2.0
-		G.life.prestiges = [12, 3, 1]
-		for id in Data.nodes():
-			var nd = Data.nodes()[id]
-			if nd.kind != "keystone":
-				G.levels[id] = mini(nd.max, 3 if nd.tree == "main" else 1)
-		G.life.best_tier = 9
-		G.life.best_combo = 9
-		G.recompute()
-	else:
-		G.cur.coins = 3.2
-		G.levels = {"origin": 2, "m1": 1, "m3": 1, "w1": 3, "a1": 1, "o1": 2, "c1": 1, "m4": 1}
-		G.recompute()
-	var main = load("res://scenes/main.tscn").instantiate()
+	G.settings.auto_on = false
+	match scenario:
+		"early":
+			G.cur.coins = 4.3
+			G.cur.gems = 1.7
+			G.run.up = {"press": 12, "dice": 8, "auto": 1, "fate": 3}
+			G.charms["acorn"] = {"lv": 2, "xp": 1}
+			G.charms["coin"] = {"lv": 1, "xp": 0}
+			G.board[7] = "acorn"
+			G.board[8] = "coin"
+			G.life.best_tier = 5
+			G.run.best_tier = 5
+			for t in 6:
+				G.index["%d:0" % t] = true
+				G.life.tiers[t] = 100 - t * 15
+			G.index["2:1"] = true
+			G.life.rolls = 480
+			G.run.meter = 70.0
+		"mid", "modals":
+			G.cur.coins = 21.4
+			G.cur.gems = 6.2
+			G.cur.embers = 2.3
+			G.run.up = {"press": 60, "dice": 45, "auto": 12, "gears": 20, "hands": 6, "fate": 25, "lens": 18, "polish": 8, "glimmer": 10, "combo": 6}
+			var ids := ["acorn", "coin", "fourleaf", "candle", "spark", "bell", "piggy", "firedice", "blackcat", "hourglass", "bloom", "amp"]
+			var cells := [6, 7, 8, 11, 12, 13, 5, 9, 10]
+			for i in ids.size():
+				G.charms[ids[i]] = {"lv": 1 + i % 4, "xp": 1}
+				if i < cells.size():
+					G.board[cells[i]] = ids[i]
+			G.cells_bought = 6
+			G.forge = {"kindle": 1, "bellows": 4, "headstart": 1, "molten": 2, "heart": 1, "thread": 3}
+			G.life.reforges = 3
+			G.life.embers = 2.5
+			G.asc.embers = 2.5
+			G.life.best_tier = 12
+			G.run.best_tier = 11
+			for t in 13:
+				G.index["%d:0" % t] = true
+				G.life.tiers[t] = 9000 / (t + 1)
+			G.index["3:1"] = true
+			G.index["5:2"] = true
+			G.run.boons = ["b_luck1", "b_coin1"] if Defs.BOONS.has("b_luck1") else Defs.BOONS.keys().slice(0, 3)
+			G.life.rolls = 42000
+			G.run.meter = 40.0
+			for i in 8:
+				G.feats[Defs.feats()[i].id] = true
+		"late":
+			G.cur.coins = 34.0
+			G.cur.gems = 14.0
+			G.cur.embers = 9.0
+			G.cur.starlight = 1.2
+			G.run.up = {"press": 200, "dice": 150, "auto": 40, "gears": 90, "hands": 12, "fate": 80, "lens": 70, "polish": 25, "glimmer": 50, "combo": 40, "flow": 15, "cascade": 30}
+			var cells := Defs.CELL_ORDER.slice(0, 16)
+			var i := 0
+			for id in Defs.CHARM_ORDER:
+				if i % 5 == 4:
+					i += 1
+					continue
+				G.charms[id] = {"lv": 3 + i % 8, "xp": 0}
+				if cells.size() > 0:
+					G.board[cells.pop_front()] = id
+				i += 1
+			G.cells_bought = 13
+			for id in Defs.FORGE:
+				G.forge[id] = 1
+			G.stars = {"polaris": 1, "trials": 1, "m_void": 1, "starlit": 3}
+			G.trials_done = {"barren": true, "cursed": true}
+			G.life.reforges = 30
+			G.life.ascends = 2
+			G.life.best_tier = 22
+			G.run.best_tier = 21
+			G.life.best_mut = 4
+			for t in 23:
+				G.index["%d:0" % t] = true
+				G.life.tiers[t] = 900000 / (t + 1)
+				if t % 3 == 0:
+					G.index["%d:%d" % [t, 1 + t % 4]] = true
+			G.life.rolls = 2400000
+			for f in Defs.feats().slice(0, 30):
+				G.feats[f.id] = true
+	G.recompute()
+
+
+func run() -> void:
+	G = root.get_node("Game")
+	setup_state()
+	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
-	await wait(0.5)
-	main.close_modal()
-	for i in 40:
-		G.roll(true)
-		await process_frame
-	await wait(0.2)
-	await snap("roll_" + scenario)
-	# force a big combo to capture the callout
-	G.super_rolls = 1
-	G.roll(true)
-	await wait(0.25)
-	await snap("combo_" + scenario)
-	main.show_view("tree")
 	await wait(0.6)
-	var tv = main.views["tree"]
-	tv.hovered = "m3"
-	tv._update_tooltip()
-	tv.tooltip.position = Vector2(700, 300)
-	tv.tooltip.visible = true
-	await wait(0.2)
-	await snap("tree_" + scenario)
-	tv.tooltip.visible = false
-	main.show_view("prestige")
-	await wait(0.3)
-	await snap("prestige_" + scenario)
-	if scenario == "late":
-		main.show_view("cards")
-		G.deal_hand()
-		await wait(0.8)
-		await snap("cards_" + scenario)
-		main.show_view("slots")
-		await wait(0.2)
-		G.spin_slots()
-		await wait(2.6)
-		await snap("slots_" + scenario)
-		main.show_view("wheel")
-		await wait(0.2)
-		G.spin_wheel()
-		await wait(3.6)
-		await snap("wheel_" + scenario)
-		main.show_view("stats")
-		await wait(0.3)
-		await snap("stats_" + scenario)
-		main.show_view("tree")
-		main.views["tree"].tree_id = "fortune"
-		main.views["tree"]._center()
-		await wait(0.4)
-		await snap("tree_fortune_" + scenario)
-	if scenario == "late":
-		main.show_view("roll")
-		await wait(0.3)
-		var big: Dictionary = G.roll(false)
-		await wait(0.3)
-		big.tier = 8
-		big.manual = true
-		main.holding = false
-		main.last_hold = -10.0
-		main._on_rolled(big)
-		await wait(0.55)
-		await snap("charge_" + scenario)
+	if scenario == "fresh":
 		await wait(0.6)
-		await snap("nova_" + scenario)
-		await wait(1.5)
-		G.constellation.emit(["meteor"], ["meteor"])
-		await wait(0.3)
-		await snap("constellation_" + scenario)
-		G.space.event = {"id": "comet", "left": 30.0}
-		G.event_changed.emit()
-		await wait(0.6)
-		await snap("event_" + scenario)
-		G.space.choices = ["dying", "pulsar", "twin"]
-		main._show_systems()
-		await wait(0.3)
-		await snap("systems_" + scenario)
+		await snap("welcome")
 		main.close_modal()
-		G.space.choices = []
-		G.life.constellations = {"meteor": 3, "binary": 12}
-		G.life.systems = {"home": 1, "dying": 2}
-		G.life.events = {"comet": 1}
-		main.show_view("codex")
-		await wait(0.4)
-		await snap("codex_" + scenario)
-		for i in 14:
-			G.add_item(G.make_item(9, i % 6))
-		G.equip(G.gear.inv[0].id)
-		G.equip(G.gear.inv[2].id)
-		G.equip(G.gear.inv[5].id)
-		main.show_view("gear")
-		var gv = main.views["gear"]
-		gv.selected = int(G.gear.inv[1].id)
-		gv.dirty = true
-		await wait(0.5)
-		await snap("gear_" + scenario)
-	main.show_view("settings")
-	await wait(0.2)
-	await snap("settings_" + scenario)
-	# exercise the rest of the flows for runtime errors
-	main.show_view("roll")
-	await wait(3.0)
-	await snap("roll_live_" + scenario)
-	if G.can_prestige(0):
-		G.prestige(0)
-		await wait(1.0)
-		await snap("after_prestige_" + scenario)
-	main.views["tree"]._try_buy("w8", false)
-	await wait(0.3)
-	await snap("modal_" + scenario)
+		for i in 12:
+			main._manual_roll()
+			await wait(0.25)
+		await snap("forge")
+		quit()
+		return
 	main.close_modal()
-	G.save_game()
-	G.new_game()
-	G.load_game()
-	print("reload ok, coins ", N.fmt(G.cur.coins))
+	main.close_modal()
+	# roll a bit for a lively screen
+	for i in 25:
+		G.roll(i % 3 == 0)
+		await wait(0.06)
+	await wait(0.5)
+	await snap("forge")
+	if scenario == "modals":
+		# reveal mid-animation
+		var r: Dictionary = G.roll(true)
+		r.tier = 14
+		r.new_tier = true
+		main.reveal.play(r, 1.0e-6)
+		await wait(1.8)
+		await snap("reveal_a")
+		await wait(1.2)
+		await snap("reveal_b")
+		await wait(3.0)
+		main.close_modal()
+		main.reveal.active = false
+		# capsule
+		G.cur.gems = 8.0
+		main.show_view("charms")
+		await wait(0.4)
+		main.views.charms._open("basic")
+		await wait(0.5)
+		await snap("capsule_a")
+		await wait(2.5)
+		await snap("capsule_b")
+		main.close_modal()
+		# draft
+		G.run.pending = 1
+		G._offer_draft()
+		main.open_draft()
+		await wait(0.6)
+		await snap("draft")
+		main.close_modal()
+		main.confirm("Reforge?", "Test body text for the confirm dialog.", "Reforge", Color("ff8a4c"), func(): pass)
+		await wait(0.5)
+		await snap("confirm")
+		quit()
+		return
+	for v in ["charms", "reforge", "ascend", "trials", "index", "feats", "stats", "settings"]:
+		main.show_view(v)
+		await wait(0.5)
+		await snap(v)
 	quit()
