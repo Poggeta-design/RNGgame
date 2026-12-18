@@ -82,7 +82,7 @@ func setup(m) -> void:
 	v2.add_child(rs)
 	v2.add_child(UI.gap(8))
 	v2.add_child(UI.heading("Keys", UI.GOLD, 18))
-	var keys := [["Space (hold)", "Roll"], ["A", "Turn auto-roll on or off"], ["B", "Open the boon choice"], ["1 - 9", "Switch screens"], ["F11", "Fullscreen"], ["Esc", "Close a window"]]
+	var keys := [["Space (hold)", "Roll"], ["A", "Turn auto-roll on or off"], ["B", "Open the boon choice"], ["1 - 0", "Switch screens"], ["F11", "Fullscreen"], ["Esc", "Close a window"]]
 	for k in keys:
 		var h := UI.hbox(10)
 		var kl := UI.label(k[0], 14, UI.GOLD, "body", 750)

@@ -46,6 +46,33 @@ func run() -> void:
 		main.views.charms._open("basic")
 		await wait(0.3)
 		main.close_modal()
+	print("phase: gear")
+	for i in 40:
+		G.drop_item(5 + i % 25, i % 4)
+	for r in Gear.RUNE_ORDER:
+		G.drop_rune(r, 5)
+	G.gear.dust = 5000
+	main.show_view("gear")
+	await wait(0.4)
+	for it in G.gear.bag.duplicate():
+		if G._is_upgrade(it):
+			G.equip(int(it.uid))
+	var gv = main.views.gear
+	for it in G.gear.bag.duplicate().slice(0, 8):
+		gv._select(int(it.uid))
+		for r in Gear.RUNE_ORDER:
+			gv._use(r)
+		await wait(0.05)
+	gv._sort()
+	G.buy_rune("chaos", 3)
+	G.salvage_all(1)
+	for sl in Gear.SLOTS:
+		G.unequip(sl)
+	for it in G.gear.bag.duplicate():
+		if G._is_upgrade(it):
+			G.equip(int(it.uid))
+	await wait(0.5)
+	print("gear drops ", G.gear.drops, " bag ", G.gear.bag.size(), " luck ", G.S.luck)
 	print("phase: boons")
 	G.run.pending = 2
 	G._offer_draft()

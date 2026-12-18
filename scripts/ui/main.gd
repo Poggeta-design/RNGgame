@@ -4,13 +4,14 @@ extends Control
 const VIEWS := [
 	{"id": "forge", "name": "Forge", "icon": "1f52e", "script": "res://scripts/ui/views/forge_view.gd", "key": KEY_1},
 	{"id": "charms", "name": "Charms", "icon": "1f9ff", "script": "res://scripts/ui/views/charms_view.gd", "key": KEY_2},
-	{"id": "reforge", "name": "Reforge", "icon": "1f525", "script": "res://scripts/ui/views/reforge_view.gd", "key": KEY_3},
-	{"id": "ascend", "name": "Ascend", "icon": "1f31f", "script": "res://scripts/ui/views/ascend_view.gd", "key": KEY_4},
-	{"id": "trials", "name": "Trials", "icon": "1f3c6", "script": "res://scripts/ui/views/trials_view.gd", "key": KEY_5},
-	{"id": "index", "name": "Index", "icon": "1f4d6", "script": "res://scripts/ui/views/index_view.gd", "key": KEY_6},
-	{"id": "feats", "name": "Feats", "icon": "1f3c5", "script": "res://scripts/ui/views/feats_view.gd", "key": KEY_7},
-	{"id": "stats", "name": "Stats", "icon": "1f4c8", "script": "res://scripts/ui/views/stats_view.gd", "key": KEY_8},
-	{"id": "settings", "name": "Settings", "icon": "2699", "script": "res://scripts/ui/views/settings_view.gd", "key": KEY_9},
+	{"id": "gear", "name": "Gear", "icon": "2694", "script": "res://scripts/ui/views/gear_view.gd", "key": KEY_3},
+	{"id": "reforge", "name": "Reforge", "icon": "1f525", "script": "res://scripts/ui/views/reforge_view.gd", "key": KEY_4},
+	{"id": "ascend", "name": "Ascend", "icon": "1f31f", "script": "res://scripts/ui/views/ascend_view.gd", "key": KEY_5},
+	{"id": "trials", "name": "Trials", "icon": "1f3c6", "script": "res://scripts/ui/views/trials_view.gd", "key": KEY_6},
+	{"id": "index", "name": "Index", "icon": "1f4d6", "script": "res://scripts/ui/views/index_view.gd", "key": KEY_7},
+	{"id": "feats", "name": "Feats", "icon": "1f3c5", "script": "res://scripts/ui/views/feats_view.gd", "key": KEY_8},
+	{"id": "stats", "name": "Stats", "icon": "1f4c8", "script": "res://scripts/ui/views/stats_view.gd", "key": KEY_9},
+	{"id": "settings", "name": "Settings", "icon": "2699", "script": "res://scripts/ui/views/settings_view.gd", "key": KEY_0},
 ]
 
 var bg: ColorRect
@@ -128,6 +129,8 @@ func _ready() -> void:
 	Game.star_spawned.connect(_spawn_star)
 	Game.feat_unlocked.connect(_on_feat)
 	Game.discovered.connect(_on_discovered)
+	Game.item_dropped.connect(_on_item)
+	Game.rune_dropped.connect(_on_rune)
 	for v in VIEWS:
 		unlocked[v.id] = _view_unlocked(v.id)
 	show_view("forge")
@@ -261,7 +264,7 @@ func _build_nav() -> Control:
 		nav[vd.id] = b
 		nav_badge[vd.id] = badge
 	v.add_child(UI.spacer(false))
-	var hint := UI.label("Space: roll   A: auto\nB: boons   1-9: tabs", 12, UI.FAINT)
+	var hint := UI.label("Space: roll   A: auto\nB: boons   1-0: tabs", 12, UI.FAINT)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
 	return p
@@ -287,6 +290,7 @@ func _view_unlocked(id: String) -> bool:
 		"trials": return Game.trials_unlocked()
 		"index": return Game.life.rolls >= 25
 		"feats": return Game.feats.size() > 0
+		"gear": return Game.gear_unlocked()
 	return true
 
 
@@ -558,6 +562,27 @@ func _on_feat(id: String) -> void:
 			toast("Feat unlocked: %s  (x1.04 Luck)" % f.name, UI.GOLD, f.icon, 5.0)
 			Sfx.play("feat", 1.0, -4.0, 0.3)
 			return
+
+
+func _on_item(it: Dictionary) -> void:
+	if Game.gear.drops == 1:
+		toast("You found your first item! Open the Gear tab to equip it.", UI.GOLD, "1f392", 6.0)
+		Sfx.play("unlock", 1.0, -4.0)
+		return
+	if it.get("salvaged", false):
+		return
+	if it.rarity == Gear.UNIQUE:
+		toast("UNIQUE: %s" % it.name, Gear.RARITY[3].c, Gear.BASES[it.base].icon, 6.0)
+		Sfx.play("charm_new", 0.9, -2.0, 0.3)
+		screen_flash(Gear.RARITY[3].c, 0.2)
+	elif it.rarity == Gear.RARE:
+		toast("Rare item: %s" % it.name, Gear.RARITY[2].c, Gear.BASES[it.base].icon, 3.0)
+		Sfx.play("coin", 0.8, -8.0, 0.3)
+
+
+func _on_rune(id: String, n: int) -> void:
+	if Gear.RUNES[id].w <= 5.0:
+		toast("Found %s" % Gear.RUNES[id].name, UI.PINK, Gear.RUNES[id].icon, 3.0)
 
 
 func _on_discovered(tier: int, mut: int) -> void:

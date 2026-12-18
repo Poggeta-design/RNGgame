@@ -13,6 +13,9 @@ signal star_spawned
 signal feat_unlocked(id: String)
 signal discovered(tier: int, mut: int)
 signal board_changed
+signal item_dropped(item: Dictionary)
+signal rune_dropped(id: String, n: int)
+signal gear_changed
 
 const SAVE_PATH := "user://luckforge2.save"
 const BACKUP_PATH := "user://luckforge2.bak"
@@ -27,6 +30,10 @@ const ASC_DIV := 2.0
 const ASC_BASE := 0.5
 const ASCEND_REQ := 5.0
 const OFFLINE_CAP := 86400.0
+const BAG_SIZE := 60
+const GEAR_UNLOCK_TIER := 4
+const ITEM_RATE := 0.008
+const RUNE_RATE := 0.008
 const MAX_BUMP := 4
 const EMBER_GLOW := 0.12  # luck exponent on Embers earned this Ascension
 const EMBER_GLOW_COIN := 2.5
@@ -51,6 +58,7 @@ var asc := {}
 var omen := {}
 var star := {}
 var buffs: Array = []
+var gear := {}
 var settings := {}
 var seen := {}
 var S := {}  # derived stats
@@ -73,6 +81,7 @@ var _tier_cache: Array = []
 
 
 func _ready() -> void:
+	board_changed.connect(recompute)
 	rng.randomize()
 	new_game()
 	if not headless:
@@ -107,11 +116,12 @@ func new_game() -> void:
 	omen = {"id": "", "left": 0.0, "dur": 0.0, "timer": 300.0}
 	star = {"active": false, "timer": 150.0, "left": 0.0}
 	buffs = []
+	gear = _new_gear()
 	settings = {
 		"master": 0.8, "music": 0.55, "sfx": 0.8, "notation": "short", "reveal_min": 4,
 		"shake": 1.0, "particles": 1.0, "auto_on": true, "autobuy": true, "autocaps": "",
 		"autoboon": false, "autoreforge": false, "autoreforge_mult": 3.0, "fullscreen": false,
-		"cascade": true,
+		"cascade": true, "salvage": -1, "salvage_keep_better": true,
 	}
 	seen = {}
 	time = 0.0
@@ -170,6 +180,7 @@ func recompute() -> void:
 		"autoreforge": 0.0, "astral": 0.0, "mythic_caps": 0.0, "m_void": 0.0, "m_celestial": 0.0,
 		"trials": 0.0, "keepauto": 0.0, "boonluck": 0.0, "discount": 0.0, "stakes": 0.0,
 		"sevens": 0.0, "double": 0.0, "blessed": 0.0, "compound": 0.0, "seed": 0.0, "loop": 0.0, "cell": 0.0,
+		"ifind": 0.0, "iqty": 0.0, "runefind": 0.0,
 	}
 	# run upgrades
 	for id in run.up:
@@ -208,11 +219,15 @@ func recompute() -> void:
 			tiers_found += 1
 	s.coin += tiers_found * N.log10(1.12)
 	s.luck += index.size() * N.log10(1.01)
+	_gear_stats(s)
 	# omen and buffs
 	if omen.id != "":
 		_addfx(s, Defs.OMENS[omen.id].fx)
 	for b in buffs:
 		_addfx(s, b.fx)
+	s.double = minf(s.double, 0.6)
+	s.loop = minf(s.loop, 0.4)
+	s.blessed = minf(s.blessed, 0.2)
 	S = s
 	_tier_cache_luck = -999.0
 
@@ -639,6 +654,7 @@ func roll(manual: bool = false, bonus_log: float = 0.0, depth: int = 0) -> Dicti
 		recompute()
 	if S.loop > 0.0 and rng.randf() < S.loop:
 		free += 1
+	_roll_drops(tier, manual, new_tier)
 	var result := {
 		"tier": tier, "natural": natural, "floor": fl, "mut": mut, "seq": seq, "links": links,
 		"count": count, "combo": combo, "syn": syn, "coins": coins, "gems": gems, "base": base,
@@ -1497,6 +1513,9 @@ func feat_progress(f: Dictionary) -> float:
 		"omens": return life.omens
 		"index": return index.size()
 		"cells": return cells_open()
+		"drops": return gear.get("drops", 0)
+		"uniques": return gear.get("found", {}).size()
+		"crafts": return gear.get("crafts", 0)
 	return 0.0
 
 
@@ -1523,7 +1542,7 @@ func to_dict() -> Dictionary:
 		"stars": stars, "trials_done": trials_done, "feats": feats, "index": index, "life": life,
 		"asc": asc, "omen": omen, "star": {"timer": star.timer}, "buffs": buffs,
 		"settings": settings, "seen": seen, "time": time, "income_rate": income_rate,
-		"gem_rate": gem_rate,
+		"gem_rate": gem_rate, "gear": gear,
 	}
 
 
@@ -1598,6 +1617,7 @@ func _apply_save(d: Dictionary, offline: bool) -> void:
 	for i in mini(b.size(), board.size()):
 		board[i] = b[i] if (b[i] is String and charms.has(b[i])) else ""
 	cells_bought = int(d.get("cells_bought", 0))
+	_load_gear(d.get("gear", {}))
 	forge = _ints(d.get("forge", {}), Defs.FORGE)
 	stars = _ints(d.get("stars", {}), Defs.STARS)
 	trials_done = {}
@@ -1710,3 +1730,295 @@ func hard_reset() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and not headless:
 		save_game()
+
+
+# ================================================================== gear
+
+func _new_gear() -> Dictionary:
+	var eq := {}
+	for sl in Gear.SLOTS:
+		eq[sl] = {}
+	return {"eq": eq, "bag": [], "runes": {}, "dust": 0, "uid": 0, "found": {}, "drops": 0, "crafts": 0}
+
+
+func gear_unlocked() -> bool:
+	return life.best_tier >= GEAR_UNLOCK_TIER or gear.drops > 0
+
+
+func _gear_stats(s: Dictionary) -> void:
+	var twins := 0
+	for sl in Gear.SLOTS:
+		var it: Dictionary = gear.eq[sl]
+		if it.is_empty():
+			continue
+		if it.get("uniq", "") == "twinfate":
+			twins += 1
+		var fx := Gear.item_fx(it)
+		for k in fx:
+			var v: float = fx[k]
+			match k:
+				"coin_per_charm":
+					s.coin += N.log10(v) * active_cells().size()
+				"omen_luck":
+					if omen.get("id", "") != "":
+						s.luck += N.log10(v)
+				"boon_coin":
+					s.coin += N.log10(v) * run.get("boons", []).size()
+				"per_trial":
+					s.luck += N.log10(v) * trials_done.size()
+				"twin":
+					pass
+				_:
+					_addfx(s, {k: v})
+	if twins >= 2:
+		s.luck += N.log10(Gear.UNIQUES.twinfate.fx.twin)
+
+
+func gear_fx_total() -> Dictionary:
+	## Sum of all equipped gear as display multipliers (for the Gear screen summary).
+	var tot := {}
+	for sl in Gear.SLOTS:
+		var it: Dictionary = gear.eq[sl]
+		if it.is_empty():
+			continue
+		var fx := Gear.item_fx(it)
+		for k in fx:
+			match k:
+				"luck", "coin", "gem", "manual", "chance", "mut", "rps", "meter", "combo", "ember", "cd", "coin_per_charm", "omen_luck", "boon_coin":
+					tot[k] = tot.get(k, 1.0) * fx[k]
+				_:
+					tot[k] = tot.get(k, 0.0) + fx[k]
+	return tot
+
+
+func _next_uid() -> int:
+	gear.uid = int(gear.uid) + 1
+	return gear.uid
+
+
+func _roll_drops(tier: int, manual: bool, new_tier: bool) -> void:
+	if not gear_unlocked() or headless_nodrops:
+		return
+	var div := 1.0 if manual else maxf(1.0, rps())
+	var p: float = ITEM_RATE * (1.0 + S.iqty) * (1.0 + 0.08 * tier) / div
+	if new_tier and tier >= GEAR_UNLOCK_TIER:
+		p = 1.0
+	if rng.randf() < p:
+		drop_item(tier)
+	var pr: float = RUNE_RATE * (1.0 + S.runefind) * (1.0 + 0.05 * tier) / div
+	if rng.randf() < pr:
+		drop_rune()
+
+
+var headless_nodrops := false
+
+
+func drop_ilvl(tier: int) -> int:
+	return clampi(int(round(tier * 3.2)) + rng.randi_range(-3, 3), 1, Gear.MAX_ILVL)
+
+
+func drop_rarity(tier: int) -> int:
+	var f: float = 1.0 + S.ifind
+	var w := [55.0, 32.0 * f, 10.0 * pow(f, 1.2) * (1.0 + tier / 20.0), 0.3 * pow(f, 1.4) * (1.0 + tier / 15.0)]
+	var tot := 0.0
+	for x in w:
+		tot += x
+	var pick := rng.randf() * tot
+	for i in w.size():
+		pick -= w[i]
+		if pick <= 0.0:
+			return i
+	return 0
+
+
+func drop_item(tier: int, rarity: int = -1) -> Dictionary:
+	var r := rarity if rarity >= 0 else drop_rarity(tier)
+	var it := Gear.new_item(rng, drop_ilvl(tier), r, "", _next_uid())
+	gear.drops = int(gear.drops) + 1
+	if it.rarity == Gear.UNIQUE:
+		gear.found[it.uniq] = true
+	# auto-salvage
+	var keep_better: bool = settings.get("salvage_keep_better", true)
+	var thr: int = int(settings.get("salvage", -1))
+	var better := keep_better and _is_upgrade(it)
+	if (it.rarity <= thr and not better) or gear.bag.size() >= BAG_SIZE:
+		gear.dust = int(gear.dust) + Gear.salvage_value(it)
+		it["salvaged"] = true
+	else:
+		gear.bag.append(it)
+	item_dropped.emit(it)
+	gear_changed.emit()
+	return it
+
+
+func drop_rune(id: String = "", n: int = 1) -> void:
+	if id == "":
+		var tot := 0.0
+		for k in Gear.RUNES:
+			tot += Gear.RUNES[k].w
+		var pick := rng.randf() * tot
+		id = Gear.RUNE_ORDER[0]
+		for k in Gear.RUNE_ORDER:
+			pick -= Gear.RUNES[k].w
+			if pick <= 0.0:
+				id = k
+				break
+	gear.runes[id] = int(gear.runes.get(id, 0)) + n
+	rune_dropped.emit(id, n)
+	gear_changed.emit()
+
+
+func _is_upgrade(it: Dictionary) -> bool:
+	var sc := Gear.score(it)
+	for sl in slots_for(it):
+		var cur_it: Dictionary = gear.eq[sl]
+		if cur_it.is_empty() or Gear.score(cur_it) < sc:
+			return true
+	return false
+
+
+func slots_for(it: Dictionary) -> Array:
+	var k := Gear.kind_of(it)
+	if k == "ring":
+		return ["ring1", "ring2"]
+	return [k]
+
+
+func find_item(uid: int) -> Dictionary:
+	for it in gear.bag:
+		if int(it.uid) == uid:
+			return it
+	for sl in Gear.SLOTS:
+		if not gear.eq[sl].is_empty() and int(gear.eq[sl].uid) == uid:
+			return gear.eq[sl]
+	return {}
+
+
+func equipped_slot(uid: int) -> String:
+	for sl in Gear.SLOTS:
+		if not gear.eq[sl].is_empty() and int(gear.eq[sl].uid) == uid:
+			return sl
+	return ""
+
+
+func equip(uid: int, slot: String = "") -> bool:
+	var it := find_item(uid)
+	if it.is_empty() or equipped_slot(uid) != "":
+		return false
+	var options := slots_for(it)
+	if slot == "" or not slot in options:
+		slot = options[0]
+		for sl in options:
+			if gear.eq[sl].is_empty():
+				slot = sl
+				break
+		if options.size() > 1 and not gear.eq[options[0]].is_empty() and not gear.eq[options[1]].is_empty():
+			# replace the weaker ring
+			slot = options[0] if Gear.score(gear.eq[options[0]]) <= Gear.score(gear.eq[options[1]]) else options[1]
+	gear.bag.erase(it)
+	var old: Dictionary = gear.eq[slot]
+	if not old.is_empty():
+		gear.bag.append(old)
+	it.new = false
+	gear.eq[slot] = it
+	recompute()
+	gear_changed.emit()
+	changed.emit()
+	return true
+
+
+func unequip(slot: String) -> bool:
+	var it: Dictionary = gear.eq[slot]
+	if it.is_empty() or gear.bag.size() >= BAG_SIZE:
+		return false
+	gear.bag.append(it)
+	gear.eq[slot] = {}
+	recompute()
+	gear_changed.emit()
+	changed.emit()
+	return true
+
+
+func salvage(uid: int) -> int:
+	var it := find_item(uid)
+	if it.is_empty() or equipped_slot(uid) != "" or it.get("lock", false):
+		return 0
+	var v := Gear.salvage_value(it)
+	gear.bag.erase(it)
+	gear.dust = int(gear.dust) + v
+	gear_changed.emit()
+	return v
+
+
+func salvage_all(max_rarity: int) -> int:
+	var total := 0
+	for it in gear.bag.duplicate():
+		if it.rarity <= max_rarity and not it.get("lock", false):
+			total += salvage(int(it.uid))
+	return total
+
+
+func buy_rune(id: String, n: int = 1) -> bool:
+	var cost: int = Gear.RUNES[id].cost * n
+	if int(gear.dust) < cost:
+		return false
+	gear.dust = int(gear.dust) - cost
+	gear.runes[id] = int(gear.runes.get(id, 0)) + n
+	gear_changed.emit()
+	return true
+
+
+func use_rune(id: String, uid: int) -> String:
+	## Returns "" on failure (check Gear.can_use first) or the result text.
+	var it := find_item(uid)
+	if it.is_empty() or int(gear.runes.get(id, 0)) <= 0:
+		return ""
+	if Gear.can_use(id, it) != "":
+		return ""
+	gear.runes[id] = int(gear.runes[id]) - 1
+	var res := Gear.apply_rune(rng, id, it)
+	gear.crafts = int(gear.crafts) + 1
+	recompute()
+	gear_changed.emit()
+	changed.emit()
+	return res
+
+
+func _load_gear(d: Dictionary) -> void:
+	gear = _new_gear()
+	if d.is_empty():
+		return
+	gear.dust = int(d.get("dust", 0))
+	gear.uid = int(d.get("uid", 0))
+	gear.drops = int(d.get("drops", 0))
+	gear.crafts = int(d.get("crafts", 0))
+	for k in d.get("runes", {}):
+		if Gear.RUNES.has(k):
+			gear.runes[k] = int(d.runes[k])
+	for k in d.get("found", {}):
+		gear.found[k] = true
+	for raw in d.get("bag", []):
+		var it := _clean_item(raw)
+		if not it.is_empty():
+			gear.bag.append(it)
+	var eq: Dictionary = d.get("eq", {})
+	for sl in Gear.SLOTS:
+		gear.eq[sl] = _clean_item(eq.get(sl, {}))
+
+
+func _clean_item(raw) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY or raw.is_empty() or not Gear.BASES.has(raw.get("base", "")):
+		return {}
+	var it: Dictionary = raw.duplicate(true)
+	for k in ["uid", "rarity", "ilvl", "q"]:
+		it[k] = int(it.get(k, 0))
+	if it.rarity == Gear.UNIQUE and not Gear.UNIQUES.has(it.get("uniq", "")):
+		return {}
+	var mods := []
+	for m in it.get("mods", []):
+		if Gear.AFFIXES.has(m.get("a", "")):
+			mods.append({"a": m.a, "t": clampi(int(m.get("t", 7)), 0, 7), "r": float(m.get("r", 0.5)), "lk": bool(m.get("lk", false))})
+	it.mods = mods
+	for k in ["corrupt", "lock", "new", "seventh"]:
+		it[k] = bool(it.get(k, false))
+	return it

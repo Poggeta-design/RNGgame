@@ -71,6 +71,22 @@ func mark(k: String) -> void:
 
 
 func act() -> void:
+	# gear: equip upgrades, salvage junk, chaos-craft the weakest rare slot
+	for it in g.gear.bag.duplicate():
+		if g._is_upgrade(it):
+			g.equip(int(it.uid))
+	if g.gear.bag.size() > 30:
+		g.salvage_all(2)
+	if int(g.gear.dust) >= 60:
+		for sl in Gear.SLOTS:
+			var e: Dictionary = g.gear.eq[sl]
+			if not e.is_empty() and e.rarity == Gear.RARE and Gear.score(e) < 6.0:
+				if g.buy_rune("chaos"):
+					var before: Dictionary = e.duplicate(true)
+					g.use_rune("chaos", int(e.uid))
+					if Gear.score(e) < Gear.score(before):
+						e.mods = before.mods
+				break
 	# boons: take the rarest
 	while not g.run.draft.is_empty():
 		g.pick_boon(g._best_boon_index())
@@ -180,7 +196,15 @@ func _spend_stars() -> void:
 
 func report() -> void:
 	var ll: float = g.luck_log()
-	print("[%s] coins %s (run %s) gems %s embers %s (life %s) star %s | luck x%s rps %.1f | best %s | cells %d charms %d | boons %d | upg %s" % [
+	print("[%s] coins %s (run %s) gems %s embers %s (life %s) star %s | luck x%s rps %.1f | best %s | cells %d charms %d | boons %d | gear %s | upg %s" % [
 		N.fmt_time(t), N.fmt(g.cur.coins), N.fmt(g.run.coins), N.fmt(g.cur.gems), N.fmt(g.cur.embers), N.fmt(g.life.embers),
 		N.fmt(g.cur.starlight), N.fmt(ll), g.rps(), Defs.rarity_name(g.life.best_tier), g.cells_open(),
-		g.charms.size(), g.run.boons.size(), str(g.run.up)])
+		g.charms.size(), g.run.boons.size(), _gear_str(), str(g.run.up)])
+
+
+func _gear_str() -> String:
+	var parts := []
+	for sl in Gear.SLOTS:
+		var e: Dictionary = g.gear.eq[sl]
+		parts.append("-" if e.is_empty() else "%s%d" % ["NMRU"[e.rarity], e.ilvl])
+	return "%s drops %d dust %d" % [" ".join(parts), g.gear.drops, g.gear.dust]

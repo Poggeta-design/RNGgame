@@ -55,7 +55,7 @@ func setup_state() -> void:
 			G.index["2:1"] = true
 			G.life.rolls = 480
 			G.run.meter = 70.0
-		"mid", "modals":
+		"mid", "modals", "gear":
 			G.cur.coins = 21.4
 			G.cur.gems = 6.2
 			G.cur.embers = 2.3
@@ -144,6 +144,33 @@ func run() -> void:
 		await wait(0.06)
 	await wait(0.5)
 	await snap("forge")
+	if scenario == "gear":
+		for i in 45:
+			G.drop_item(8 + i % 22, [0, 1, 1, 2, 2, 3][i % 6])
+		for r in Gear.RUNE_ORDER:
+			G.drop_rune(r, 3 + r.length())
+		G.gear.dust = 340
+		for it in G.gear.bag.duplicate():
+			if G._is_upgrade(it):
+				G.equip(int(it.uid))
+		main.unlocked["gear"] = true
+		main.show_view("gear")
+		await wait(0.3)
+		var gv = main.views.gear
+		for it in G.gear.bag:
+			if it.rarity == Gear.RARE:
+				gv._select(int(it.uid))
+				break
+		await wait(0.6)
+		await snap("gear")
+		for it in G.gear.bag:
+			if it.rarity == Gear.UNIQUE:
+				gv._select(int(it.uid))
+				break
+		await wait(0.4)
+		await snap("gear_unique")
+		quit()
+		return
 	if scenario == "modals":
 		# reveal mid-animation
 		var r: Dictionary = G.roll(true)
