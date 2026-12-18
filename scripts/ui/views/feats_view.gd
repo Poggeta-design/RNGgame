@@ -92,7 +92,7 @@ func refresh() -> void:
 				frac = clampf(prog / f.target, 0.0, 1.0)
 			else:
 				frac = clampf(log(1.0 + prog) / log(1.0 + f.target), 0.0, 1.0) if f.target > 20 else clampf(prog / f.target, 0.0, 1.0)
-		b.value = frac * 100.0
+		b.value = frac
 		b.tooltip_text = "Done!" if done else "%s / %s" % [Defs.fnum(prog), Defs.fnum(f.target)]
 		p.tooltip_text = b.tooltip_text
 

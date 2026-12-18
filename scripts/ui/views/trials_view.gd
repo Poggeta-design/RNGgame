@@ -95,7 +95,7 @@ func refresh() -> void:
 	if active != "":
 		var td: Dictionary = Defs.TRIALS[active]
 		status.text = "In Trial: %s. %s Reach %s Coins to win (you have %s)." % [td.name, td.rule, UI.num(td.goal), UI.num(Game.run.coins)]
-		prog.value = clampf(maxf(Game.run.coins, 0.0) / td.goal, 0.0, 1.0) * 100.0
+		prog.value = clampf(maxf(Game.run.coins, 0.0) / td.goal, 0.0, 1.0)
 	elif not Game.trials_unlocked():
 		status.text = "Trials unlock from the Forge tree."
 	else:

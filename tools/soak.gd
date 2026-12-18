@@ -120,6 +120,40 @@ func run() -> void:
 	for id in Defs.STARS:
 		G.buy_star(id)
 	await wait(0.5)
+	print("phase: rifts")
+	G.life.best_tier = 15
+	main.unlocked["rifts"] = true
+	main.show_view("rifts")
+	print("rift start ", G.start_rift(1))
+	await wait(0.5)
+	G.rift.dmg = G.rift.hp + 1.0
+	await wait(0.5)
+	print("rift best ", G.rifts.best)
+	G.start_rift(2)
+	await wait(0.3)
+	G.leave_rift()
+	G.rifts.best = 30
+	G.start_rift(31)
+	G.rift.dmg = 200.0
+	await wait(0.5)
+	print("rift best ", G.rifts.best, " uniques ", G.rifts.found.keys())
+	print("phase: chain")
+	G.run.chain = 24
+	G.run.next_burst = 25
+	for i in 12:
+		G.roll(true)
+		await wait(0.05)
+	print("chain ", G.run.chain, " bursts ", G.life.bursts)
+	print("phase: transcend")
+	G.tr.starlight = 5.0
+	G.life.starlight = 5.0
+	main.unlocked["transcend"] = true
+	main.show_view("transcend")
+	print("aether gain ", G.transcend_gain(), " ok ", G.transcend())
+	await wait(2.0)
+	for id in Defs.AETHER:
+		G.buy_aether(id)
+	print("aether owned ", G.aether)
 	print("phase: views")
 	for v in main.VIEWS:
 		main.show_view(v.id)

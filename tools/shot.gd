@@ -55,7 +55,7 @@ func setup_state() -> void:
 			G.index["2:1"] = true
 			G.life.rolls = 480
 			G.run.meter = 70.0
-		"mid", "modals", "gear":
+		"mid", "modals", "gear", "rift":
 			G.cur.coins = 21.4
 			G.cur.gems = 6.2
 			G.cur.embers = 2.3
@@ -169,6 +169,30 @@ func run() -> void:
 				break
 		await wait(0.4)
 		await snap("gear_unique")
+		quit()
+		return
+	if scenario == "rift":
+		G.rifts.best = 14
+		G.rifts.clears = 22
+		for k in 6:
+			G.rifts.log.append({"tier": 14 - k, "time": 40.0 + k * 7, "at": 0})
+		G.run.chain = 37
+		G.run.next_burst = 50
+		G.start_rift(15)
+		G.rift.dmg = G.rift.hp - 0.4
+		main.unlocked["rifts"] = true
+		main.show_view("rifts")
+		await wait(0.8)
+		await snap("rifts")
+		G.leave_rift()
+		G.tr.starlight = 6.0
+		G.cur.aether = 1.3
+		G.aether = {"spark": 2, "endless": 1}
+		G.recompute()
+		main.unlocked["transcend"] = true
+		main.show_view("transcend")
+		await wait(0.8)
+		await snap("transcend")
 		quit()
 		return
 	if scenario == "modals":

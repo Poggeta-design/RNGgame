@@ -5,8 +5,10 @@ const VIEWS := [
 	{"id": "forge", "name": "Forge", "icon": "1f52e", "script": "res://scripts/ui/views/forge_view.gd", "key": KEY_1},
 	{"id": "charms", "name": "Charms", "icon": "1f9ff", "script": "res://scripts/ui/views/charms_view.gd", "key": KEY_2},
 	{"id": "gear", "name": "Gear", "icon": "2694", "script": "res://scripts/ui/views/gear_view.gd", "key": KEY_3},
+	{"id": "rifts", "name": "Rifts", "icon": "1f300", "script": "res://scripts/ui/views/rifts_view.gd", "key": KEY_NONE},
 	{"id": "reforge", "name": "Reforge", "icon": "1f525", "script": "res://scripts/ui/views/reforge_view.gd", "key": KEY_4},
 	{"id": "ascend", "name": "Ascend", "icon": "1f31f", "script": "res://scripts/ui/views/ascend_view.gd", "key": KEY_5},
+	{"id": "transcend", "name": "Transcend", "icon": "1f4a0", "script": "res://scripts/ui/views/transcend_view.gd", "key": KEY_NONE},
 	{"id": "trials", "name": "Trials", "icon": "1f3c6", "script": "res://scripts/ui/views/trials_view.gd", "key": KEY_6},
 	{"id": "index", "name": "Index", "icon": "1f4d6", "script": "res://scripts/ui/views/index_view.gd", "key": KEY_7},
 	{"id": "feats", "name": "Feats", "icon": "1f3c5", "script": "res://scripts/ui/views/feats_view.gd", "key": KEY_8},
@@ -130,6 +132,11 @@ func _ready() -> void:
 	Game.feat_unlocked.connect(_on_feat)
 	Game.discovered.connect(_on_discovered)
 	Game.item_dropped.connect(_on_item)
+	Game.chain_burst.connect(func(lv):
+		fx.banner("OVERLOAD", "Chain %d: charms fire 50%% more, x3 Coins" % lv, UI.PINK, "26a1")
+		Sfx.play("hit1", 1.2, -6.0, 0.5)
+		screen_flash(UI.PINK, 0.25))
+	Game.rift_ended.connect(_on_rift_end)
 	Game.rune_dropped.connect(_on_rune)
 	for v in VIEWS:
 		unlocked[v.id] = _view_unlocked(v.id)
@@ -175,7 +182,7 @@ func _build_top() -> Control:
 	sep.add_theme_stylebox_override("separator", UI.box(UI.LINE, Color.TRANSPARENT, 0, 0, 0.0))
 	sep.add_theme_constant_override("separation", 2)
 	h.add_child(sep)
-	for c in ["coins", "gems", "embers", "starlight"]:
+	for c in ["coins", "gems", "embers", "starlight", "aether"]:
 		var b := UI.hbox(8)
 		b.add_child(UI.icon(UI.CUR[c].icon, 26))
 		var col := UI.vbox(-5)
@@ -220,6 +227,7 @@ func _cur_tip(c: String) -> String:
 		"gems": return "Gems come from Uncommon and better rolls. Spend them on charm capsules and board cells. Never reset."
 		"embers": return "Embers come from Reforging. Spend them in the Forge tree."
 		"starlight": return "Starlight comes from Ascending. Spend it on the Star Chart."
+		"aether": return "Aether comes from Transcending. Spend it in the Aether tree. Never reset."
 	return ""
 
 
@@ -291,6 +299,8 @@ func _view_unlocked(id: String) -> bool:
 		"index": return Game.life.rolls >= 25
 		"feats": return Game.feats.size() > 0
 		"gear": return Game.gear_unlocked()
+		"rifts": return Game.rift_unlocked()
+		"transcend": return Game.transcend_unlocked()
 	return true
 
 
@@ -377,6 +387,7 @@ func refresh() -> void:
 	cur_boxes.gems.visible = not N.is_zero(Game.cur.gems) or Game.life.capsules > 0
 	cur_boxes.embers.visible = not N.is_zero(Game.life.embers)
 	cur_boxes.starlight.visible = not N.is_zero(Game.life.starlight)
+	cur_boxes.aether.visible = not N.is_zero(Game.life.aether)
 	stat_luck.text = "x" + _short(Game.luck_log())
 	stat_rps.text = Defs.fnum(snappedf(Game.rps(), 0.01)) if Game.auto_unlocked() else "manual"
 	_refresh_chips()
@@ -404,6 +415,18 @@ func _refresh_chips() -> void:
 		for k in b.fx:
 			txt.append("%s x%s" % [k.capitalize(), Defs.fnum(b.fx[k])])
 		chip_row.add_child(_chip(b.icon, b.name, UI.PINK, b.left / maxf(b.dur, 1.0), "%s\n%s left" % [", ".join(txt), N.fmt_time(b.left)]))
+	if not Game.rift.is_empty():
+		var rf: Dictionary = Game.rift
+		var names := []
+		for cid in Game.rift_curses(int(rf.tier)):
+			names.append(Defs.CURSES[cid].desc)
+		chip_row.add_child(_chip("1f300", "Rift %d  %d%%  %ds" % [rf.tier, int(Game.rift_progress() * 100.0), int(ceil(rf.left))], Color("b48cff"), rf.left / rf.dur,
+			"Earn %s Coins before time runs out.\nCurses: %s" % [UI.num(rf.hp), ", ".join(names) if not names.is_empty() else "none"]))
+	if int(Game.run.chain) >= 3 or int(Game.run.burst) > 0:
+		var ov: bool = int(Game.run.burst) > 0
+		var cm: float = Game.chain_mult()
+		chip_row.add_child(_chip("26d3", ("OVERLOAD x%d" % Game.run.burst) if ov else "Chain %d  x%s" % [Game.run.chain, Defs.fnum(cm)], UI.PINK if ov else UI.CYAN,
+			-1.0, "Rolls where %d or more charms fire add a link to your chain (the bar rises as the chain grows). A roll below that halves it.\nOVERLOAD at %d links: for 5 rolls charms fire 50%% more often and Coins are x3. Each Overload doubles the next target." % [Game.chain_need(), Game.run.get("next_burst", 25)]))
 	if Game.run.chronos > 0:
 		chip_row.add_child(_chip("1f570", "Chronos x%d" % Game.run.chronos, UI.STAR, -1.0, "Your next %d rolls have boosted Luck" % Game.run.chronos))
 
@@ -523,6 +546,7 @@ func _on_prestiged(kind: String) -> void:
 	var col := UI.EMBER
 	match kind:
 		"ascend": col = UI.STAR
+		"transcend": col = Color.WHITE
 		"trial", "trial_done": col = UI.GOLD
 		"reset", "load": col = Color.WHITE
 	transition.color = Color(col, 0.0)
@@ -532,7 +556,7 @@ func _on_prestiged(kind: String) -> void:
 	shake = 0.8
 	if kind == "reforge":
 		Sfx.play("reforge")
-	elif kind == "ascend":
+	elif kind == "ascend" or kind == "transcend":
 		Sfx.play("ascend")
 	elif kind == "trial_done":
 		Sfx.play("feat")
@@ -578,6 +602,16 @@ func _on_item(it: Dictionary) -> void:
 	elif it.rarity == Gear.RARE:
 		toast("Rare item: %s" % it.name, Gear.RARITY[2].c, Gear.BASES[it.base].icon, 3.0)
 		Sfx.play("coin", 0.8, -8.0, 0.3)
+
+
+func _on_rift_end(success: bool, t: int, loot: Array) -> void:
+	if success:
+		fx.banner("RIFT %d CLEARED" % t, "%d items and runes dropped. Check the Gear tab." % loot.size(), Color("b48cff"), "1f300")
+		Sfx.play("hit2", 1.0, -2.0, 0.5)
+		screen_flash(Color("b48cff"), 0.35)
+	else:
+		toast("Rift %d failed. The Rift closed." % t, UI.RED, "1f300", 4.0)
+		Sfx.play("deny")
 
 
 func _on_rune(id: String, n: int) -> void:

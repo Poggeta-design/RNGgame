@@ -102,6 +102,7 @@ const AFFIXES := {
 	"s_double": {"type": "suf", "stat": "double", "kind": "add", "top": 0.08, "w": 30, "name": "of Twins", "text": "{p} chance for charms to fire twice",
 		"kinds": ["relic", "talisman", "ring", "amulet"]},
 	"s_blessed": {"type": "suf", "stat": "blessed", "kind": "add", "top": 0.03, "w": 25, "name": "of Miracles", "text": "{p} chance for a roll to jump up 3 rarities"},
+	"s_rift": {"type": "suf", "stat": "rift", "kind": "mul", "top": 30.0, "w": 40, "name": "of Riftbreaking", "text": "x{v} damage in Rifts"},
 	"s_omen": {"type": "suf", "stat": "omen", "kind": "add", "top": 1.5, "w": 30, "name": "of Portents", "text": "+{p} Omen frequency and length"},
 }
 
@@ -146,6 +147,15 @@ const UNIQUES := {
 		"fx": {"per_trial": 1.5}, "special": "x1.5 Luck for every Trial you have completed.", "lore": "A splinter of the last rarity."},
 	"twinfate": {"name": "Twin Fates", "base": "opal", "lvl": 50, "mods": {"luck": [1.3, 1.6]},
 		"fx": {"twin": 3.0}, "special": "x3 Luck if you wear two Twin Fates.", "lore": "Two halves of one promise."},
+	# ---- Rift-only uniques ("rift" = lowest Rift tier that can drop it)
+	"riftwalker": {"name": "Riftwalker's Stride", "base": "skyboots", "lvl": 1, "rift": 5, "mods": {"rps": [1.2, 1.4]},
+		"fx": {"rift": 100.0}, "special": "x100 damage in Rifts.", "lore": "The walls between worlds are thin here."},
+	"curseeater": {"name": "Curse Eater", "base": "talon", "lvl": 1, "rift": 12, "mods": {"coin": [20.0, 60.0]},
+		"fx": {"curseward": 0.5}, "special": "Rift curses are 50% weaker.", "lore": "It grows fat on misfortune."},
+	"chainloop": {"name": "Chain of Infinity", "base": "voidring", "lvl": 1, "rift": 20, "mods": {"combo": [2.0, 3.0]},
+		"fx": {"chainx": 1.0}, "special": "Your chain grows twice as fast.", "lore": "Every link holds the next."},
+	"aetherlens": {"name": "Aether Lens", "base": "starcrown", "lvl": 1, "rift": 30, "mods": {"luck": [1.5, 2.2]},
+		"fx": {"again": 3.0}, "special": "x3 Aether from Transcending.", "lore": "See what lies past the stars."},
 }
 
 ## Runes: crafting currency. cost = Dust price at the bench.
@@ -297,7 +307,7 @@ static func roll_unique(rng: RandomNumberGenerator, ilvl: int, kind: String = ""
 	var pool := []
 	for id in UNIQUES:
 		var u: Dictionary = UNIQUES[id]
-		if u.lvl <= ilvl and (kind == "" or BASES[u.base].kind == kind):
+		if u.lvl <= ilvl and u.get("rift", 0) == 0 and (kind == "" or BASES[u.base].kind == kind):
 			pool.append(id)
 	if pool.is_empty():
 		return ""
@@ -463,6 +473,8 @@ static func item_fx(it: Dictionary) -> Dictionary:
 				_mulfx(fx, "coin", pow(v, 2.5))
 			"luck", "coin", "gem", "manual", "chance", "mut", "rps", "meter", "combo", "ember", "cd":
 				_mulfx(fx, s, v if s != "cd" or l.has("imp") or not l.has("a") else 1.0 - v)
+			"rift":
+				_mulfx(fx, s, v)
 			"coin_per_charm", "omen_luck", "boon_coin":
 				_mulfx(fx, s, v)
 			_:
@@ -471,7 +483,7 @@ static func item_fx(it: Dictionary) -> Dictionary:
 		var u: Dictionary = UNIQUES[it.uniq]
 		for k in u.fx:
 			match k:
-				"ember", "luck", "coin":
+				"ember", "luck", "coin", "rift", "again":
 					_mulfx(fx, k, u.fx[k])
 				_:
 					fx[k] = fx.get(k, 0.0) + u.fx[k]

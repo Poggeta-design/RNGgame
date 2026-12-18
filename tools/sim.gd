@@ -70,7 +70,31 @@ func mark(k: String) -> void:
 		ms[k] = t
 
 
+var rift_cd := 0.0
+
+
 func act() -> void:
+	# rifts: try the next tier every 10 minutes, back off after a fail
+	rift_cd -= 5.0
+	if g.rift_unlocked() and g.rift.is_empty() and rift_cd <= 0.0 and g.run.trial == "":
+		var tt: int = int(g.rifts.best) + 1
+		g.start_rift(tt)
+		rift_cd = 600.0
+	# transcend when it at least doubles Aether
+	var tg: float = g.transcend_gain()
+	if not N.is_zero(tg) and tg >= N.add(g.life.aether, 0.0) - 0.01:
+		g.transcend()
+		print("[%s] Transcend #%d +%s aether" % [N.fmt_time(t), g.life.transcends, N.fmt(tg)])
+	for _i in 30:
+		var best_a := ""
+		var bca := 1.0e300
+		for id in Defs.AETHER:
+			if g.can_buy_aether(id) and g.aether_cost(id) < bca:
+				bca = g.aether_cost(id)
+				best_a = id
+		if best_a == "":
+			break
+		g.buy_aether(best_a)
 	# gear: equip upgrades, salvage junk, chaos-craft the weakest rare slot
 	for it in g.gear.bag.duplicate():
 		if g._is_upgrade(it):
@@ -135,7 +159,7 @@ func act() -> void:
 				print("   forge ", g.forge, " Scoin %.1f luck %.1f ember %.1f" % [g.S.coin, g.S.luck, g.S.ember])
 	var ag: float = g.ascend_gain()
 	if not N.is_zero(ag):
-		var so := N.add(g.life.starlight, 0.0)
+		var so := N.add(g.tr.starlight, 0.0)
 		if N.is_zero(so) or ag >= so:
 			print("[%s] ASCEND #%d +%s starlight" % [N.fmt_time(t), g.life.ascends + 1, N.fmt(ag)])
 			g.ascend()
@@ -207,4 +231,4 @@ func _gear_str() -> String:
 	for sl in Gear.SLOTS:
 		var e: Dictionary = g.gear.eq[sl]
 		parts.append("-" if e.is_empty() else "%s%d" % ["NMRU"[e.rarity], e.ilvl])
-	return "%s drops %d dust %d" % [" ".join(parts), g.gear.drops, g.gear.dust]
+	return "%s drops %d | rift %d chain %d bursts %d trans %d aether %s" % [" ".join(parts), g.gear.drops, g.rifts.best, g.life.best_chain, g.life.bursts, g.life.transcends, N.fmt(g.cur.aether)]

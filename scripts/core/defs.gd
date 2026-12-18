@@ -450,6 +450,47 @@ const TRIALS := {
 const TRIAL_ORDER := ["barren", "cursed", "still", "inflation", "lone", "dull", "ascetic", "chaos"]
 
 
+# ================================================================== rifts and transcend
+
+const CURSES := {
+	"dim": {"name": "Dimmed Fortune", "icon": "1f311", "fx": {"luck": 0.5}, "desc": "Luck halved"},
+	"misfire": {"name": "Misfire", "icon": "1f4a8", "fx": {"chance": 0.7}, "desc": "Charms fire 30% less often"},
+	"blight": {"name": "Blight", "icon": "1f940", "fx": {"mut": 0.2}, "desc": "Mutations 5x rarer"},
+	"sloth": {"name": "Sloth", "icon": "1f9a5", "fx": {"rps": 0.6}, "desc": "Auto-rolls 40% slower"},
+	"tarnish": {"name": "Tarnish", "icon": "1fa99", "fx": {"coin": 0.05}, "desc": "Coins x0.05"},
+	"brittle": {"name": "Brittle Chains", "icon": "26d3", "fx": {"combo": 0.1}, "desc": "Combo bonus x0.1"},
+	"drain": {"name": "Power Drain", "icon": "1faab", "fx": {"power": -0.3}, "desc": "Charm power -30%"},
+	"shroud": {"name": "Shroud", "icon": "1f32b", "fx": {"luck": 0.7, "coin": 0.3}, "desc": "Luck x0.7 and Coins x0.3"},
+}
+const CURSE_ORDER := ["dim", "misfire", "tarnish", "sloth", "blight", "brittle", "drain", "shroud"]
+
+const AETHER := {
+	"spark": {"name": "Spark of Aether", "icon": "1f4a0", "pos": Vector2(0, 0), "req": [], "cost": 0.0, "grow": 0.0, "max": 1,
+		"fx": {"luck": 10.0, "coin": 1000.0}, "desc": "x10 Luck and x1,000 Coins"},
+	"endless": {"name": "Endless Luck", "icon": "1f340", "pos": Vector2(-1, -1), "req": ["spark"], "cost": 0.0, "grow": 0.4, "max": 20,
+		"fx": {"luck": 4.0}, "desc": "x4 Luck per level"},
+	"golden": {"name": "Golden Age", "icon": "1f4b0", "pos": Vector2(1, -1), "req": ["spark"], "cost": 0.0, "grow": 0.4, "max": 20,
+		"fx": {"coin": 1000.0}, "desc": "x1,000 Coins per level"},
+	"harvest": {"name": "Star Harvest", "icon": "1f31f", "pos": Vector2(0, -2), "req": ["endless", "golden"], "cost": 0.5, "grow": 0.6, "max": 10,
+		"fx": {"sgain": 3.0}, "desc": "x3 Starlight per level"},
+	"tide": {"name": "Ember Tide", "icon": "1f525", "pos": Vector2(-2, 0), "req": ["spark"], "cost": 0.3, "grow": 0.5, "max": 10,
+		"fx": {"ember": 5.0}, "desc": "x5 Embers per level"},
+	"breaker": {"name": "Rift Breaker", "icon": "1f300", "pos": Vector2(2, 0), "req": ["spark"], "cost": 0.3, "grow": 0.5, "max": 15,
+		"fx": {"rift": 10.0}, "desc": "x10 damage in Rifts per level"},
+	"ward": {"name": "Curse Ward", "icon": "1f6e1", "pos": Vector2(3, 1), "req": ["breaker"], "cost": 1.0, "grow": 0.8, "max": 3,
+		"fx": {"curseward": 0.2}, "desc": "Rift curses are 20% weaker per level"},
+	"chains": {"name": "Chain Mastery", "icon": "26d3", "pos": Vector2(-1, 1), "req": ["spark"], "cost": 0.5, "grow": 0.6, "max": 5,
+		"fx": {"chainpow": 0.5, "burstlen": 1.0}, "desc": "+50% chain bonus and +1 Overload roll per level"},
+	"treasure": {"name": "Treasure Sense", "icon": "1f48e", "pos": Vector2(1, 1), "req": ["spark"], "cost": 0.5, "grow": 0.6, "max": 5,
+		"fx": {"ifind": 0.4, "iqty": 0.2}, "desc": "+40% item rarity and +20% item drops per level"},
+	"keepstars": {"name": "Remembered Stars", "icon": "1f30c", "pos": Vector2(0, -3), "req": ["harvest"], "cost": 2.0, "grow": 0.0, "max": 1,
+		"fx": {"keepstars": 1.0}, "desc": "Keep the Star Chart when you Transcend"},
+	"keepauto": {"name": "Undying Engines", "icon": "2699", "pos": Vector2(-3, 1), "req": ["tide"], "cost": 1.0, "grow": 0.0, "max": 1,
+		"fx": {}, "desc": "Keep Forge automation when you Transcend"},
+	"lens": {"name": "Aether Lens", "icon": "1f52d", "pos": Vector2(0, 2), "req": ["chains", "treasure"], "cost": 1.5, "grow": 1.0, "max": 5,
+		"fx": {"again": 2.0}, "desc": "x2 Aether from Transcending per level"},
+}
+
 # ================================================================== feats
 ## Achievements. Each one gives x1.04 Luck. type/target read from life stats.
 static var _feats: Array = []
@@ -496,9 +537,17 @@ static func _build_feats() -> void:
 	_f("g1k", "Dragon's Hoard", "Find 1,000 items", "drops", 1000, "1f409")
 	_f("u1", "Legend in Hand", "Find a Unique item", "uniques", 1, "1f31f")
 	_f("u8", "Unique Taste", "Find 8 different Uniques", "uniques", 8, "1f3c6")
-	_f("u16", "Museum Curator", "Find every Unique", "uniques", 16, "1f3db")
+	_f("u16", "Museum Curator", "Find every Unique", "uniques", 20, "1f3db")
 	_f("cr10", "Tinkerer", "Use 10 runes", "crafts", 10, "1f528")
 	_f("cr200", "Master Artificer", "Use 200 runes", "crafts", 200, "2692")
+	_f("rf1", "Riftwalker", "Clear Rift tier 1", "rift", 1, "1f300")
+	_f("rf10", "Rift Diver", "Clear Rift tier 10", "rift", 10, "1f300")
+	_f("rf25", "Rift Lord", "Clear Rift tier 25", "rift", 25, "1f300")
+	_f("rf50", "Beyond the Veil", "Clear Rift tier 50", "rift", 50, "1f30c")
+	_f("ch50", "Chain Reaction", "Reach a chain of 50", "chain", 50, "26d3")
+	_f("ch200", "Unbreakable", "Reach a chain of 200", "chain", 200, "26d3")
+	_f("tr1", "Transcendence", "Transcend once", "transcends", 1, "1f4a0")
+	_f("tr5", "Ever Onward", "Transcend 5 times", "transcends", 5, "1f4a0")
 	_f("cap1", "Unboxing", "Open a capsule", "capsules", 1, "1f381")
 	_f("cap50", "Capsule Fiend", "Open 50 capsules", "capsules", 50, "1f381")
 	_f("cap250", "Capsule Tycoon", "Open 250 capsules", "capsules", 250, "1f381")

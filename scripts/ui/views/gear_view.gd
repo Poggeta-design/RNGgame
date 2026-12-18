@@ -303,12 +303,13 @@ func _refresh_totals() -> void:
 		"cd": "Own-roll cooldown", "coin_per_charm": "Coins per charm on board", "omen_luck": "Luck during Omens",
 		"boon_coin": "Coins per boon held", "power": "Charm power", "ifind": "Item rarity", "iqty": "Item drop chance",
 		"runefind": "Rune drop chance", "star": "Shooting stars", "loop": "Free roll chance", "double": "Charms fire twice",
-		"blessed": "Jump 3 rarities", "omen": "Omen frequency", "floor": "Lowest rarity",
+		"blessed": "Jump 3 rarities", "omen": "Omen frequency", "floor": "Lowest rarity", "rift": "Rift damage",
+		"again": "Aether gain", "curseward": "Curse resistance", "chainx": "Chain speed",
 	}
 	for k in tot:
 		var v: float = tot[k]
 		var txt := ""
-		if k in ["luck", "coin", "gem", "manual", "chance", "mut", "rps", "meter", "combo", "ember", "cd", "coin_per_charm", "omen_luck", "boon_coin"]:
+		if k in ["luck", "coin", "gem", "manual", "chance", "mut", "rps", "meter", "combo", "ember", "cd", "coin_per_charm", "omen_luck", "boon_coin", "rift", "again"]:
 			txt = "x" + Gear._x(v)
 		elif k == "floor":
 			txt = "+%d" % int(v)

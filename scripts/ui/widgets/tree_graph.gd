@@ -27,6 +27,8 @@ func _ready() -> void:
 
 
 func owned() -> Dictionary:
+	if kind == "aether":
+		return Game.aether
 	return Game.forge if kind == "forge" else Game.stars
 
 
@@ -35,10 +37,14 @@ func lv(id: String) -> int:
 
 
 func cost(id: String) -> float:
+	if kind == "aether":
+		return Game.aether_cost(id)
 	return Game.forge_cost(id) if kind == "forge" else Game.star_cost(id)
 
 
 func can_buy(id: String) -> bool:
+	if kind == "aether":
+		return Game.can_buy_aether(id)
 	return Game.can_buy_forge(id) if kind == "forge" else Game.can_buy_star(id)
 
 
@@ -47,10 +53,14 @@ func available(id: String) -> bool:
 
 
 func buy(id: String) -> bool:
+	if kind == "aether":
+		return Game.buy_aether(id)
 	return Game.buy_forge(id) if kind == "forge" else Game.buy_star(id)
 
 
 func cur_name() -> String:
+	if kind == "aether":
+		return "Aether"
 	return "Embers" if kind == "forge" else "Starlight"
 
 

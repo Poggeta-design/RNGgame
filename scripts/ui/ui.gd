@@ -21,6 +21,7 @@ const CUR := {
 	"gems": {"name": "Gems", "c": Color("6fe3ff"), "icon": "1f48e"},
 	"embers": {"name": "Embers", "c": Color("ff8a4c"), "icon": "1f525"},
 	"starlight": {"name": "Starlight", "c": Color("bfe9ff"), "icon": "1f31f"},
+	"aether": {"name": "Aether", "c": Color("7fd4ff"), "icon": "1f4a0"},
 }
 
 static var _fonts := {}

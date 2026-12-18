@@ -16,6 +16,8 @@ signal board_changed
 signal item_dropped(item: Dictionary)
 signal rune_dropped(id: String, n: int)
 signal gear_changed
+signal chain_burst(level: int)
+signal rift_ended(success: bool, tier: int, loot: Array)
 
 const SAVE_PATH := "user://luckforge2.save"
 const BACKUP_PATH := "user://luckforge2.bak"
@@ -31,6 +33,11 @@ const ASC_BASE := 0.5
 const ASCEND_REQ := 5.0
 const OFFLINE_CAP := 86400.0
 const BAG_SIZE := 60
+const CHAIN_BURST_AT := 25
+const RIFT_TIME := 90.0
+const RIFT_UNLOCK_TIER := 10
+const TRANS_REQ := 2.0
+const TRANS_DIV := 2.5
 const GEAR_UNLOCK_TIER := 4
 const ITEM_RATE := 0.008
 const RUNE_RATE := 0.008
@@ -50,6 +57,7 @@ var board: Array = []
 var cells_bought := 0
 var forge := {}
 var stars := {}
+var aether := {}
 var trials_done := {}
 var feats := {}
 var index := {}
@@ -59,6 +67,9 @@ var omen := {}
 var star := {}
 var buffs: Array = []
 var gear := {}
+var rift := {}
+var rifts := {}
+var tr := {}
 var settings := {}
 var seen := {}
 var S := {}  # derived stats
@@ -90,7 +101,8 @@ func _ready() -> void:
 
 
 func new_game() -> void:
-	cur = {"coins": N.ZERO, "gems": N.ZERO, "embers": N.ZERO, "starlight": N.ZERO}
+	cur = {"coins": N.ZERO, "gems": N.ZERO, "embers": N.ZERO, "starlight": N.ZERO, "aether": N.ZERO}
+	aether = {}
 	charms = {"shamrock": {"lv": 1, "xp": 0}}
 	board = []
 	for i in Defs.BOARD_W * Defs.BOARD_H:
@@ -106,7 +118,7 @@ func new_game() -> void:
 		"rolls": 0, "manual": 0, "coins": N.ZERO, "best_tier": 0, "best_mut": 0, "best_combo": 0,
 		"best_roll": N.ZERO, "capsules": 0, "reforges": 0, "ascends": 0, "stars": 0, "boons": 0,
 		"omens": 0, "time": 0.0, "tiers": [], "muts": [], "fires": 0, "embers": N.ZERO,
-		"best_run": N.ZERO, "starlight": N.ZERO, "free_rolls": 0, "fastest_reforge": 0.0, "caps": {},
+		"best_run": N.ZERO, "starlight": N.ZERO, "transcends": 0, "best_chain": 0, "bursts": 0, "aether": N.ZERO, "free_rolls": 0, "fastest_reforge": 0.0, "caps": {},
 	}
 	for i in Defs.RARITIES.size():
 		life.tiers.append(0)
@@ -117,6 +129,9 @@ func new_game() -> void:
 	star = {"active": false, "timer": 150.0, "left": 0.0}
 	buffs = []
 	gear = _new_gear()
+	rift = {}
+	rifts = {"best": 0, "clears": 0, "log": [], "found": {}}
+	tr = {"embers": N.ZERO, "starlight": N.ZERO, "aether": N.ZERO}
 	settings = {
 		"master": 0.8, "music": 0.55, "sfx": 0.8, "notation": "short", "reveal_min": 4,
 		"shake": 1.0, "particles": 1.0, "auto_on": true, "autobuy": true, "autocaps": "",
@@ -137,7 +152,7 @@ func _new_run(trial: String) -> void:
 		"coins": N.ZERO, "rolls": 0, "time": 0.0, "best_tier": 0, "best_roll": N.ZERO,
 		"up": {}, "boons": [], "meter": 0.0, "boon_n": 0, "pending": 0, "draft": [], "rerolls": 0,
 		"snow": 0, "momentum": 0, "piggy": N.ZERO, "chronos": 0, "recent": [], "trial": trial,
-		"best_combo": 0,
+		"best_combo": 0, "chain": 0, "burst": 0, "next_burst": 25,
 	}
 	cur.coins = N.ZERO
 	buffs = buffs.filter(func(b): return b.get("keep", false))
@@ -162,7 +177,7 @@ func _addfx(s: Dictionary, fx: Dictionary, times: float = 1.0) -> void:
 	for k in fx:
 		var v: float = fx[k]
 		match k:
-			"luck", "coin", "gem", "chance", "mut", "combo", "meter", "rps", "manual", "ember", "cd":
+			"luck", "coin", "gem", "chance", "mut", "combo", "meter", "rps", "manual", "ember", "cd", "rift", "sgain", "again":
 				s[k] += N.log10(v) * times
 			_:
 				if k.begins_with("tag:"):
@@ -180,7 +195,8 @@ func recompute() -> void:
 		"autoreforge": 0.0, "astral": 0.0, "mythic_caps": 0.0, "m_void": 0.0, "m_celestial": 0.0,
 		"trials": 0.0, "keepauto": 0.0, "boonluck": 0.0, "discount": 0.0, "stakes": 0.0,
 		"sevens": 0.0, "double": 0.0, "blessed": 0.0, "compound": 0.0, "seed": 0.0, "loop": 0.0, "cell": 0.0,
-		"ifind": 0.0, "iqty": 0.0, "runefind": 0.0,
+		"ifind": 0.0, "iqty": 0.0, "runefind": 0.0, "rift": 0.0, "sgain": 0.0, "again": 0.0,
+		"chainpow": 0.0, "chainx": 0.0, "curseward": 0.0, "keepstars": 0.0, "burstlen": 0.0,
 	}
 	# run upgrades
 	for id in run.up:
@@ -206,6 +222,8 @@ func recompute() -> void:
 		_addfx(s, Defs.STARS[id].fx, stars[id])
 	for id in trials_done:
 		_addfx(s, Defs.TRIALS[id].reward)
+	for id in aether:
+		_addfx(s, Defs.AETHER[id].fx, aether[id])
 	# glow: every Ember earned this Ascension and all Starlight ever earned boost you passively
 	s.luck += ember_glow_luck()
 	s.coin += ember_glow_luck() * EMBER_GLOW_COIN
@@ -225,6 +243,15 @@ func recompute() -> void:
 		_addfx(s, Defs.OMENS[omen.id].fx)
 	for b in buffs:
 		_addfx(s, b.fx)
+	if not rift.is_empty():
+		var k := 1.0 - minf(s.curseward, 0.75)
+		for cid in rift_curses(int(rift.tier)):
+			var cfx: Dictionary = Defs.CURSES[cid].fx
+			for ck in cfx:
+				if ck == "power":
+					s.power = maxf(0.1, s.power + cfx[ck] * k)
+				else:
+					s[ck] += N.log10(cfx[ck]) * k
 	s.double = minf(s.double, 0.6)
 	s.loop = minf(s.loop, 0.4)
 	s.blessed = minf(s.blessed, 0.2)
@@ -470,7 +497,7 @@ func roll(manual: bool = false, bonus_log: float = 0.0, depth: int = 0) -> Dicti
 			continue
 		if kind == "phoenix" and tier != fl:
 			continue
-		if rng.randf() < bs.chance[c]:
+		if rng.randf() < bs.chance[c] * (1.5 if run.burst > 0 else 1.0):
 			queue.append([c, -1])
 	var guard := 0
 	while not queue.is_empty() and guard < 200:
@@ -588,6 +615,27 @@ func roll(manual: bool = false, bonus_log: float = 0.0, depth: int = 0) -> Dicti
 			var sm := pow(1.6, n - 2)
 			syn_log += N.log10(sm)
 			syn.append({"tag": tg, "mult": sm})
+	# chain reaction: streaks of rolls with 2+ charms build a chain that boosts coins
+	var burst_now: bool = run.burst > 0
+	var chain_log := 0.0
+	var need_c: int = 2 + int(run.chain) / 40
+	if count >= need_c or burst_now:
+		run.chain = int(run.chain) + (2 if S.chainx > 0.0 else 1)
+		if not burst_now and int(run.chain) >= int(run.get("next_burst", CHAIN_BURST_AT)):
+			run.next_burst = int(run.chain) * 2
+			run.burst = 5 + int(S.burstlen)
+			life.bursts = int(life.bursts) + 1
+			chain_burst.emit(int(run.chain))
+	elif depth == 0:
+		run.chain = int(int(run.chain) * 0.5)
+		run.next_burst = maxi(CHAIN_BURST_AT, int(run.chain) * 2)
+	life.best_chain = maxi(int(life.best_chain), int(run.chain))
+	chain_log = N.log10(chain_mult())
+	if burst_now:
+		chain_log += N.log10(3.0)
+		if depth == 0:
+			run.burst = int(run.burst) - 1
+	mult += chain_log
 	# value
 	var base: float = Defs.VALUE_POW * Defs.RARITIES[tier].n
 	var stakes: bool = S.stakes > 0.0
@@ -612,6 +660,8 @@ func roll(manual: bool = false, bonus_log: float = 0.0, depth: int = 0) -> Dicti
 		gems = N.log10(0.25 * pow(tier, 1.3)) + S.gem + gem_mult + N.log10(1.0 + mut) + bonus_log
 	_gain("coins", coins)
 	_gain("gems", gems)
+	if not rift.is_empty() and not N.is_zero(coins):
+		rift.dmg = N.add(rift.dmg, coins + S.rift)
 	# boon meter
 	if run.trial != "ascetic":
 		run.meter += (1.0 + 0.5 * tier) * N.val(S.meter) * N.val(bonus_log)
@@ -660,7 +710,7 @@ func roll(manual: bool = false, bonus_log: float = 0.0, depth: int = 0) -> Dicti
 		"count": count, "combo": combo, "syn": syn, "coins": coins, "gems": gems, "base": base,
 		"add": add, "mult": mult, "manual": manual, "free": depth > 0, "new_tier": new_tier,
 		"new_entry": new_entry, "luck": ll, "stakes_zero": stakes and tier < 3, "bonus": bonus_log,
-		"piggy": piggy_pay,
+		"piggy": piggy_pay, "chain": run.chain, "burst": burst_now,
 	}
 	if run.pending > 0 and run.draft.is_empty():
 		_offer_draft()
@@ -794,8 +844,12 @@ func _gain(c: String, amount: float) -> void:
 	elif c == "embers":
 		asc.embers = N.add(asc.embers, amount)
 		life.embers = N.add(life.embers, amount)
+		tr.embers = N.add(tr.embers, amount)
 	elif c == "starlight":
 		life.starlight = N.add(life.starlight, amount)
+		tr.starlight = N.add(tr.starlight, amount)
+	elif c == "aether":
+		life.aether = N.add(life.aether, amount)
 
 
 func gain(c: String, amount: float) -> void:
@@ -820,6 +874,8 @@ func tick(delta: float) -> void:
 	life.time += delta
 	asc.time += delta
 	manual_cd = maxf(0.0, manual_cd - delta)
+	if not rift.is_empty():
+		_tick_rift(delta)
 	# buffs
 	var changed_buffs := false
 	for i in range(buffs.size() - 1, -1, -1):
@@ -1384,15 +1440,15 @@ func ascend_unlocked() -> bool:
 
 
 func starlight_total() -> float:
-	if N.is_zero(life.embers) or life.embers < ASCEND_REQ - 0.5:
+	if N.is_zero(tr.embers) or tr.embers < ASCEND_REQ - 0.5:
 		return N.ZERO
-	return _floor_log(ASC_BASE + (life.embers - ASCEND_REQ) / ASC_DIV)
+	return _floor_log(ASC_BASE + (tr.embers - ASCEND_REQ) / ASC_DIV + S.get("sgain", 0.0))
 
 
 func ascend_gain() -> float:
 	if run.trial != "" or asc.embers < ASCEND_REQ - 0.5:
 		return N.ZERO
-	var g := N.sub(starlight_total(), life.starlight)
+	var g := N.sub(starlight_total(), tr.starlight)
 	if N.is_zero(g) or g < 0.0:
 		return N.ZERO
 	return _floor_log(g)
@@ -1516,6 +1572,9 @@ func feat_progress(f: Dictionary) -> float:
 		"drops": return gear.get("drops", 0)
 		"uniques": return gear.get("found", {}).size()
 		"crafts": return gear.get("crafts", 0)
+		"rift": return rifts.get("best", 0)
+		"chain": return life.get("best_chain", 0)
+		"transcends": return life.get("transcends", 0)
 	return 0.0
 
 
@@ -1542,7 +1601,7 @@ func to_dict() -> Dictionary:
 		"stars": stars, "trials_done": trials_done, "feats": feats, "index": index, "life": life,
 		"asc": asc, "omen": omen, "star": {"timer": star.timer}, "buffs": buffs,
 		"settings": settings, "seen": seen, "time": time, "income_rate": income_rate,
-		"gem_rate": gem_rate, "gear": gear,
+		"gem_rate": gem_rate, "gear": gear, "rift": rift, "rifts": rifts, "tr": tr, "aether": aether,
 	}
 
 
@@ -1593,7 +1652,7 @@ func _apply_save(d: Dictionary, offline: bool) -> void:
 	_merge(cur, d.get("cur", {}))
 	var r: Dictionary = d.get("run", {})
 	_merge(run, r)
-	for k in ["rolls", "best_tier", "boon_n", "pending", "rerolls", "snow", "momentum", "chronos", "best_combo"]:
+	for k in ["rolls", "best_tier", "boon_n", "pending", "rerolls", "snow", "momentum", "chronos", "best_combo", "chain", "burst", "next_burst"]:
 		run[k] = int(run[k])
 	var up := {}
 	for k in run.up:
@@ -1618,6 +1677,15 @@ func _apply_save(d: Dictionary, offline: bool) -> void:
 		board[i] = b[i] if (b[i] is String and charms.has(b[i])) else ""
 	cells_bought = int(d.get("cells_bought", 0))
 	_load_gear(d.get("gear", {}))
+	rift = d.get("rift", {})
+	if not rift.is_empty():
+		rift.tier = int(rift.tier)
+	var rs: Dictionary = d.get("rifts", {})
+	rifts.best = int(rs.get("best", 0))
+	rifts.clears = int(rs.get("clears", 0))
+	rifts.log = rs.get("log", [])
+	rifts.found = rs.get("found", {})
+	aether = _ints(d.get("aether", {}), Defs.AETHER)
 	forge = _ints(d.get("forge", {}), Defs.FORGE)
 	stars = _ints(d.get("stars", {}), Defs.STARS)
 	trials_done = {}
@@ -1631,7 +1699,12 @@ func _apply_save(d: Dictionary, offline: bool) -> void:
 	for k in d.get("index", {}):
 		index[k] = true
 	_merge(life, d.get("life", {}))
-	for k in ["rolls", "manual", "best_tier", "best_mut", "best_combo", "capsules", "reforges", "ascends", "stars", "boons", "omens", "fires", "free_rolls"]:
+	var trd: Dictionary = d.get("tr", {})
+	if trd.is_empty():
+		tr = {"embers": life.embers, "starlight": life.starlight, "aether": N.ZERO}
+	else:
+		_merge(tr, trd)
+	for k in ["rolls", "manual", "best_tier", "best_mut", "best_combo", "capsules", "reforges", "ascends", "stars", "boons", "omens", "fires", "free_rolls", "transcends", "best_chain", "bursts"]:
 		life[k] = int(life[k])
 	var lt := []
 	for i in Defs.RARITIES.size():
@@ -1741,6 +1814,14 @@ func _new_gear() -> Dictionary:
 	return {"eq": eq, "bag": [], "runes": {}, "dust": 0, "uid": 0, "found": {}, "drops": 0, "crafts": 0}
 
 
+func chain_mult() -> float:
+	return 1.0 + 0.05 * pow(float(run.get("chain", 0)), 0.6) * (1.0 + S.get("chainpow", 0.0))
+
+
+func chain_need() -> int:
+	return 2 + int(run.get("chain", 0)) / 40
+
+
 func gear_unlocked() -> bool:
 	return life.best_tier >= GEAR_UNLOCK_TIER or gear.drops > 0
 
@@ -1784,7 +1865,7 @@ func gear_fx_total() -> Dictionary:
 		var fx := Gear.item_fx(it)
 		for k in fx:
 			match k:
-				"luck", "coin", "gem", "manual", "chance", "mut", "rps", "meter", "combo", "ember", "cd", "coin_per_charm", "omen_luck", "boon_coin":
+				"luck", "coin", "gem", "manual", "chance", "mut", "rps", "meter", "combo", "ember", "cd", "coin_per_charm", "omen_luck", "boon_coin", "rift", "again":
 					tot[k] = tot.get(k, 1.0) * fx[k]
 				_:
 					tot[k] = tot.get(k, 0.0) + fx[k]
@@ -2022,3 +2103,187 @@ func _clean_item(raw) -> Dictionary:
 	for k in ["corrupt", "lock", "new", "seventh"]:
 		it[k] = bool(it.get(k, false))
 	return it
+
+
+# ================================================================== rifts
+
+func rift_unlocked() -> bool:
+	return gear_unlocked() and (life.best_tier >= RIFT_UNLOCK_TIER or int(rifts.get("clears", 0)) > 0)
+
+
+static func rift_hp(t: int) -> float:
+	## Total Coins (log10) you must earn inside the Rift to clear tier t.
+	return 8.0 + t * 1.6 + pow(maxf(t - 30, 0.0), 1.35) * 0.5
+
+
+static func rift_curses(t: int) -> Array:
+	var out := []
+	if t < 3:
+		return out
+	var n := 1 + (t - 3) / 5
+	var keys: Array = Defs.CURSE_ORDER
+	for i in n:
+		out.append(keys[(t * 7 + i * 3) % keys.size()])
+	return out
+
+
+func start_rift(t: int) -> bool:
+	if not rift_unlocked() or not rift.is_empty() or t < 1 or t > int(rifts.best) + 1:
+		return false
+	rift = {"tier": t, "hp": rift_hp(t), "dmg": N.ZERO, "left": RIFT_TIME, "dur": RIFT_TIME, "time": 0.0}
+	recompute()
+	notify.emit("Rift tier %d opened! Earn %s Coins in %d seconds." % [t, N.fmt(rift.hp), int(RIFT_TIME)], Color("b48cff"), "1f300")
+	changed.emit()
+	return true
+
+
+func leave_rift() -> void:
+	if rift.is_empty():
+		return
+	_end_rift(false)
+
+
+func rift_progress() -> float:
+	if rift.is_empty() or N.is_zero(rift.dmg):
+		return 0.0
+	return clampf(pow(10.0, rift.dmg - rift.hp), 0.0, 1.0)
+
+
+func _tick_rift(delta: float) -> void:
+	rift.left -= delta
+	rift.time += delta
+	if rift.dmg >= rift.hp:
+		_end_rift(true)
+	elif rift.left <= 0.0:
+		_end_rift(false)
+
+
+func _end_rift(success: bool) -> void:
+	var t: int = int(rift.tier)
+	var used: float = rift.time
+	rift = {}
+	var loot := []
+	if success:
+		rifts.best = maxi(int(rifts.best), t)
+		rifts.clears = int(rifts.clears) + 1
+		var entry := {"tier": t, "time": snappedf(used, 0.1), "date": Time.get_date_string_from_system()}
+		rifts.log.append(entry)
+		rifts.log.sort_custom(func(a, b): return a.tier > b.tier if a.tier != b.tier else a.time < b.time)
+		if rifts.log.size() > 10:
+			rifts.log.resize(10)
+		var n := 1 + t / 8
+		for i in n:
+			var it := _rift_item(t)
+			loot.append(it)
+		for i in 1 + t / 5:
+			drop_rune()
+		if t >= 10 and rng.randf() < 0.25 + t * 0.01:
+			drop_rune(["glory", "void", "bind", "fate"][rng.randi() % 4])
+	recompute()
+	rift_ended.emit(success, t, loot)
+	changed.emit()
+
+
+func _rift_item(t: int) -> Dictionary:
+	var ilvl := clampi(25 + t * 3 + rng.randi_range(0, 4), 1, Gear.MAX_ILVL)
+	var r := drop_rarity(t + 10)
+	r = maxi(r, Gear.MAGIC)
+	# rift-only uniques
+	var ru := []
+	for id in Gear.UNIQUES:
+		if Gear.UNIQUES[id].get("rift", 0) > 0 and t >= Gear.UNIQUES[id].rift:
+			ru.append(id)
+	var it := {}
+	if not ru.is_empty() and rng.randf() < 0.06 + 0.004 * t:
+		it = Gear.make_unique(rng, ru[rng.randi() % ru.size()], ilvl, _next_uid())
+		rifts.found[it.uniq] = true
+	else:
+		it = Gear.new_item(rng, ilvl, r, "", _next_uid())
+	gear.drops = int(gear.drops) + 1
+	if it.rarity == Gear.UNIQUE:
+		gear.found[it.uniq] = true
+	if gear.bag.size() < BAG_SIZE:
+		gear.bag.append(it)
+	else:
+		gear.dust = int(gear.dust) + Gear.salvage_value(it)
+		it["salvaged"] = true
+	item_dropped.emit(it)
+	gear_changed.emit()
+	return it
+
+
+# ================================================================== transcend
+
+func transcend_unlocked() -> bool:
+	return int(life.transcends) > 0 or tr.starlight >= TRANS_REQ - 1.0
+
+
+func aether_total() -> float:
+	if N.is_zero(tr.starlight) or tr.starlight < TRANS_REQ:
+		return N.ZERO
+	return _floor_log(0.3 + (tr.starlight - TRANS_REQ) / TRANS_DIV + S.again)
+
+
+func transcend_gain() -> float:
+	if run.trial != "" or not rift.is_empty():
+		return N.ZERO
+	var g := N.sub(aether_total(), tr.aether)
+	if N.is_zero(g) or g < 0.0:
+		return N.ZERO
+	return _floor_log(g)
+
+
+func transcend() -> bool:
+	var g := transcend_gain()
+	if N.is_zero(g):
+		return false
+	_gain("aether", g)
+	tr.aether = N.add(tr.aether, g)
+	life.transcends = int(life.transcends) + 1
+	# the whole Ascension layer resets; Aether, charms, gear, trials, Index and feats stay
+	var keep_auto := {}
+	if aether.has("keepauto"):
+		for id in ["autobuy", "autocaps", "autoboon", "autoreforge", "clock", "kindle"]:
+			if forge.has(id):
+				keep_auto[id] = forge[id]
+	forge = keep_auto
+	if not aether.has("keepstars"):
+		stars = {}
+	cur.embers = N.ZERO
+	cur.starlight = N.ZERO
+	asc = {"embers": N.ZERO, "coins": N.ZERO, "time": 0.0}
+	var keep_a: float = tr.aether
+	tr = {"embers": N.ZERO, "starlight": N.ZERO, "aether": keep_a}
+	# keep Aether counted from lifetime Starlight: reset the tracker but remember aether paid
+	tr.aether = N.ZERO
+	life.trans_aether = N.add(life.get("trans_aether", N.ZERO), g)
+	_new_run("")
+	income_rate = N.ZERO
+	prestiged.emit("transcend")
+	notify.emit("Transcended! +%s Aether" % N.fmt(g), Color("ffffff"), "1f30c")
+	changed.emit()
+	board_changed.emit()
+	save_game()
+	return true
+
+
+func aether_cost(id: String) -> float:
+	var f: Dictionary = Defs.AETHER[id]
+	var lv := int(aether.get(id, 0))
+	return f.cost + lv * f.grow + 0.02 * lv * lv
+
+
+func can_buy_aether(id: String) -> bool:
+	var f: Dictionary = Defs.AETHER[id]
+	return int(aether.get(id, 0)) < f.max and node_available(Defs.AETHER, aether, id) and cur.aether >= aether_cost(id) - 1.0e-9
+
+
+func buy_aether(id: String) -> bool:
+	if not can_buy_aether(id):
+		return false
+	cur.aether = N.sub(cur.aether, aether_cost(id))
+	aether[id] = int(aether.get(id, 0)) + 1
+	recompute()
+	board_changed.emit()
+	changed.emit()
+	return true

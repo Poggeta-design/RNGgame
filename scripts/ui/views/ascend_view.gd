@@ -81,7 +81,7 @@ func refresh() -> void:
 		go_btn.disabled = true
 		return
 	var gl := Game.star_glow_luck()
-	info_lbl.text = "Starlight is based on every Ember you have ever earned (%s). Ascending pays out what you have earned since last time.\nYou need %s Embers earned this Ascension to Ascend (you have %s).   Starlight glow: %s Luck, %s Coins." % [UI.num(Game.life.embers), UI.num(Game.ASCEND_REQ - 0.5), UI.num(Game.asc.embers), N.fmt_mult(gl), N.fmt_mult(gl * Game.STAR_GLOW_COIN)]
+	info_lbl.text = "Starlight is based on every Ember you have earned since you last Transcended (%s). Ascending pays out what you have earned since last time.\nYou need %s Embers earned this Ascension to Ascend (you have %s).   Starlight glow: %s Luck, %s Coins." % [UI.num(Game.tr.embers), UI.num(Game.ASCEND_REQ - 0.5), UI.num(Game.asc.embers), N.fmt_mult(gl), N.fmt_mult(gl * Game.STAR_GLOW_COIN)]
 	gain_lbl.text = "+%s Starlight" % UI.num(g) if not N.is_zero(g) else "No Starlight yet"
 	go_btn.disabled = N.is_zero(g)
 
